@@ -15,6 +15,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -278,7 +279,7 @@ Element status_cell(PointStatus status, int width) {
 Element view_setup(AppState &state, Views &views) {
   const Setup &setup = state.generator.setup();
   Elements rows;
-  rows.push_back(text("data generator · setup") | bold);
+  rows.push_back(text("Setup") | bold);
   rows.push_back(hbox({text("config.toml  ") | color(Color::GrayDark),
                        text(path_text(setup.config_path))}));
   rows.push_back(hbox({text("base         ") | color(Color::GrayDark),
@@ -409,21 +410,21 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
       hbox({text("done " + digits_of(finished) + "/" + digits_of(snap.total)),
             text("  "), gauge(ratio) | flex});
 
-  Element page = vbox({text("data generator · generate") | bold, body | flex,
-                       separator(), footer});
+  Element page =
+      vbox({text("Generate") | bold, body | flex, separator(), footer});
 
   if (state.popup_open) {
     const char *items[] = {"Kill this group", "Rerun unfinished points",
                            "Rerun all points"};
     Elements menu;
     menu.push_back(text("actions") | bold);
+    menu.push_back(separator());
     for (int i = 0; i < 3; ++i) {
       Element row = text(items[i]);
       if (i == state.popup_index)
         row = row | bgcolor(Color::Blue) | color(Color::White);
       menu.push_back(row);
     }
-    menu.push_back(text("left/right · enter · esc") | color(Color::GrayDark));
     return dbox({page | borderLight, vbox(std::move(menu)) | borderLight |
                                          clear_under | bgcolor(Color::Black) |
                                          center});
@@ -434,7 +435,7 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
 Element view_integrate(AppState &state, const Snapshot &snap,
                        const IntegratePlan &plan, Views &views) {
   Elements rows;
-  rows.push_back(text("data generator · integrate") | bold);
+  rows.push_back(text("Integrate") | bold);
   rows.push_back(hbox({text("points  ") | color(Color::GrayDark),
                        text(digits_of(plan.total))}));
   rows.push_back(hbox({text("done    ") | color(Color::GrayDark),
@@ -919,6 +920,9 @@ int selftest() {
   _putenv_s("TEMP", tmp.string().c_str());
 
   Generator generator;
+  std::atomic<int> progress_calls{0};
+  generator.set_progress_callback(
+      [&] { progress_calls.fetch_add(1, std::memory_order_relaxed); });
   generator.set_setup(setup);
   generator.set_sources(root / "src" / "in.cpp", root / "src" / "ans.cpp");
 
@@ -942,6 +946,7 @@ int selftest() {
   std::printf("[selftest] total=%zu done=%zu failed=%zu\n", snap.total,
               snap.done, snap.failed);
   const IntegratePlan plan = generator.integrate_plan();
+  std::printf("[selftest] progress callbacks=%d\n", progress_calls.load());
   std::printf("[selftest] ready=%d width=%zu\n", plan.ready ? 1 : 0,
               plan.width);
   if (!generator.export_to(root / "out", true, error)) {
@@ -1078,6 +1083,8 @@ int run(int argc, char **argv) {
 
   auto app = App::Fullscreen();
   app.TrackMouse(true);
+
+  state.generator.set_progress_callback([&] { app.PostEvent(Event::Custom); });
 
   Views views;
   const auto compile_now = [&] {
