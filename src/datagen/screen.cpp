@@ -247,6 +247,10 @@ struct Views {
   Component edit_opts;
   Component edit_ok;
   Component edit_cancel;
+  Component popup_kill;
+  Component popup_rerun;
+  Component popup_rerun_all;
+  Component popup;
 };
 
 int group_at_row(const Snapshot &snap, int row) {
@@ -425,22 +429,6 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
   Element page =
       vbox({text("Generate") | bold, body | flex, separator(), footer});
 
-  if (state.popup_open) {
-    const char *items[] = {"Kill this group", "Rerun unfinished points",
-                           "Rerun all points"};
-    Elements menu;
-    menu.push_back(text("actions") | bold);
-    menu.push_back(separator());
-    for (int i = 0; i < 3; ++i) {
-      Element row = text(items[i]);
-      if (i == state.popup_index)
-        row = row | bgcolor(Color::Blue) | color(Color::White);
-      menu.push_back(row);
-    }
-    return dbox({page | borderLight, vbox(std::move(menu)) | borderLight |
-                                         clear_under | bgcolor(Color::Black) |
-                                         center});
-  }
   return page | borderLight;
 }
 
@@ -535,8 +523,6 @@ Element view_target_policy(AppState &state) {
       row = row | bgcolor(Color::Blue) | color(Color::White);
     rows.push_back(row);
   }
-  rows.push_back(separator());
-  rows.push_back(text("left/right · enter · esc") | color(Color::GrayDark));
   return vbox(std::move(rows)) | borderLight | size(WIDTH, EQUAL, 60);
 }
 
@@ -780,6 +766,7 @@ bool handle_key(AppState &state, const Snapshot &snap, Event event) {
   if (event == Event::Escape) {
     if (state.popup_open) {
       state.popup_open = false;
+      state.tab = state.page;
       return true;
     }
     if (state.page == 2) {
@@ -802,27 +789,8 @@ bool handle_key(AppState &state, const Snapshot &snap, Event event) {
   if (state.page != 1)
     return false;
 
-  if (state.popup_open) {
-    if (event == Event::ArrowLeft || event == Event::ArrowUp) {
-      state.popup_index = (state.popup_index + 2) % 3;
-      return true;
-    }
-    if (event == Event::ArrowRight || event == Event::ArrowDown) {
-      state.popup_index = (state.popup_index + 1) % 3;
-      return true;
-    }
-    if (event == Event::Return) {
-      state.popup_open = false;
-      if (state.popup_index == 0)
-        state.generator.kill_group(state.selected_id);
-      else if (state.popup_index == 1)
-        state.generator.rerun_group(state.selected_id, false);
-      else
-        state.generator.rerun_group(state.selected_id, true);
-      return true;
-    }
+  if (state.popup_open)
     return false;
-  }
 
   if (event == Event::PageDown) {
     state.right_scroll += 10;
@@ -1067,7 +1035,17 @@ int run(int argc, char **argv) {
       page = view_setup(fake, views);
     else if (render_page == 1)
       page = view_generate(fake, snap, render_w, render_h);
-    else
+    else if (render_page == 3) {
+      views.popup_kill = flat_button("Kill this group", [] {});
+      views.popup_rerun = flat_button("Rerun unfinished points", [] {});
+      views.popup_rerun_all = flat_button("Rerun all points", [] {});
+      page = dbox(
+          {view_generate(fake, snap, render_w, render_h),
+           vbox({text("actions") | bold, separator(),
+                 views.popup_kill->Render(), views.popup_rerun->Render(),
+                 views.popup_rerun_all->Render()}) |
+               borderLight | clear_under | bgcolor(Color::Black) | center});
+    } else
       page = view_integrate(fake, snap, fake.generator.integrate_plan(), views);
 
     Screen screen =
@@ -1209,6 +1187,25 @@ int run(int argc, char **argv) {
     state.tab = state.page;
   });
 
+  const auto close_popup = [&] {
+    state.popup_open = false;
+    state.tab = state.page;
+  };
+  views.popup_kill = flat_button("Kill this group", [&] {
+    close_popup();
+    state.generator.kill_group(state.selected_id);
+  });
+  views.popup_rerun = flat_button("Rerun unfinished points", [&] {
+    close_popup();
+    state.generator.rerun_group(state.selected_id, false);
+  });
+  views.popup_rerun_all = flat_button("Rerun all points", [&] {
+    close_popup();
+    state.generator.rerun_group(state.selected_id, true);
+  });
+  views.popup = Container::Vertical(
+      {views.popup_kill, views.popup_rerun, views.popup_rerun_all});
+
   Component setup_page = Container::Vertical(
       {views.prefix_in, views.input_in, views.answer_in, views.browse_input,
        views.browse_answer, views.compile});
@@ -1220,7 +1217,8 @@ int run(int argc, char **argv) {
        Container::Horizontal({views.edit_ok, views.edit_cancel})});
 
   Component tabs = Container::Tab(
-      {setup_page, generate_page, integrate_page, dialog_page}, &state.tab);
+      {setup_page, generate_page, integrate_page, dialog_page, views.popup},
+      &state.tab);
 
   Component keyed = CatchEvent(tabs, [&](Event event) {
     if (event.is_mouse() && state.page == 1 && state.dialog == Dialog::None) {
@@ -1265,6 +1263,7 @@ int run(int argc, char **argv) {
           if (mouse.button == Mouse::Right) {
             state.popup_open = true;
             state.popup_index = 0;
+            state.tab = 4;
           } else {
             state.dragging = true;
             state.drag_row = row;
@@ -1319,6 +1318,14 @@ int run(int argc, char **argv) {
     else
       page =
           view_integrate(state, snap, state.generator.integrate_plan(), views);
+
+    if (state.popup_open) {
+      Element menu =
+          vbox({text("actions") | bold, separator(), views.popup_kill->Render(),
+                views.popup_rerun->Render(), views.popup_rerun_all->Render()}) |
+          borderLight | clear_under | bgcolor(Color::Black) | center;
+      return dbox({page, menu});
+    }
 
     if (state.dialog == Dialog::EditGroup)
       return dbox({page, view_edit_dialog(state, views) | clear_under |
