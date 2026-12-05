@@ -330,12 +330,9 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
     state.selected = group_count - 1;
   if (state.left_scroll < 0)
     state.left_scroll = 0;
-  if (state.selected < state.left_scroll)
-    state.left_scroll = state.selected;
-  if (state.selected >= state.left_scroll + left_h)
-    state.left_scroll = state.selected - left_h + 1;
-  if (state.left_scroll < 0)
-    state.left_scroll = 0;
+  const int max_left = std::max(0, group_count - left_h);
+  if (state.left_scroll > max_left)
+    state.left_scroll = max_left;
 
   const int point_count = static_cast<int>(snap.points.size());
   const int max_right = std::max(0, point_count - right_h);
@@ -346,18 +343,25 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
 
   constexpr std::size_t kLeftWidth = 22;
 
+  std::string left_title = "groups (" + digits_of(group_count) + ")";
+  if (group_count > 0)
+    left_title +=
+        "  #" + digits_of(static_cast<std::size_t>(state.selected + 1));
   Elements left;
-  left.push_back(
-      text(fit_cells("groups (" + digits_of(group_count) + ")", kLeftWidth)) |
-      bold);
+  left.push_back(text(fit_cells(left_title, kLeftWidth)) | bold);
   if (group_count == 0) {
     left.push_back(text(fit_cells("press a to add", kLeftWidth)) |
                    color(Color::GrayDark));
   } else {
+    const int num_w = static_cast<int>(digits_of(group_count).size());
     const int last = std::min(group_count, state.left_scroll + left_h);
     for (int i = state.left_scroll; i < last; ++i) {
       const GroupView &g = snap.groups[static_cast<std::size_t>(i)];
-      const std::string line = fit_cells(g.name, 12) + " " + digits_of(g.count);
+      const std::string number =
+          coding::text::pad_left(digits_of(static_cast<std::size_t>(i + 1)),
+                                 static_cast<std::size_t>(num_w));
+      const std::string line =
+          number + " " + fit_cells(g.name, 12) + " " + digits_of(g.count);
       Element row = text(fit_cells(line, kLeftWidth));
       if (i == state.selected)
         row = row | bgcolor(Color::Blue) | color(Color::White);
@@ -1006,10 +1010,10 @@ int run(int argc, char **argv) {
     AppState fake;
     Snapshot snap;
     const char *names[] = {"small", "medium", "large"};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 12; ++i) {
       GroupView g;
       g.id = i + 1;
-      g.name = names[i];
+      g.name = names[i % 3];
       g.count = 3;
       g.opts = "--max 10";
       g.done = 1;
