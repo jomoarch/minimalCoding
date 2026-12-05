@@ -91,3 +91,36 @@ else()
   target_compile_options(coding_core PRIVATE -Wall -Wextra)
   target_compile_options(cg_t PRIVATE -Wall -Wextra)
 endif()
+
+option(MINIMALCODING_DATAGEN "Build the data generator (cg_d)" ON)
+
+if(MINIMALCODING_DATAGEN)
+  set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+  set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(FTXUI_BUILD_MODULES OFF CACHE BOOL "" FORCE)
+  set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+  set(FTXUI_QUIET ON CACHE BOOL "" FORCE)
+  add_subdirectory(FTXUI EXCLUDE_FROM_ALL)
+
+  add_executable(cg_d
+    src/main/main_datagen.cpp
+    src/datagen/data_gen.cpp
+    src/datagen/data_gen_build.cpp
+    src/datagen/run_to_file.cpp
+    src/datagen/screen.cpp
+  )
+  target_link_libraries(cg_d PRIVATE coding_core ftxui::component)
+  set_target_properties(cg_d PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  )
+
+  if(MINIMALCODING_STATIC_RUNTIME)
+    if(MSVC)
+      set_property(TARGET cg_d PROPERTY MSVC_RUNTIME_LIBRARY
+        "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    else()
+      target_link_options(cg_d PRIVATE -static)
+    endif()
+  endif()
+endif()
