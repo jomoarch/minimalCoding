@@ -209,6 +209,8 @@ struct AppState {
   int right_scroll{0};
   bool popup_open{false};
   int popup_index{0};
+  bool dragging{false};
+  int drag_row{-1};
 
   Dialog dialog{Dialog::None};
   int dialog_choice{0};
@@ -313,7 +315,13 @@ Element view_setup(AppState &state, Views &views) {
 
 Element view_generate(AppState &state, const Snapshot &snap, int term_w,
                       int term_h) {
-  const int list_h = std::max(1, term_h - 9);
+  const int panel_inner = std::max(3, term_h - 8);
+  const int point_total = static_cast<int>(snap.points.size());
+  const int left_h = std::max(1, panel_inner - 1);
+  int right_h = std::max(1, panel_inner - 3);
+  if (point_total > right_h)
+    right_h = std::max(1, right_h - 1);
+  const bool show_hint = point_total > right_h;
 
   const int group_count = static_cast<int>(snap.groups.size());
   if (state.selected < 0)
@@ -324,13 +332,13 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
     state.left_scroll = 0;
   if (state.selected < state.left_scroll)
     state.left_scroll = state.selected;
-  if (state.selected >= state.left_scroll + list_h)
-    state.left_scroll = state.selected - list_h + 1;
+  if (state.selected >= state.left_scroll + left_h)
+    state.left_scroll = state.selected - left_h + 1;
   if (state.left_scroll < 0)
     state.left_scroll = 0;
 
   const int point_count = static_cast<int>(snap.points.size());
-  const int max_right = std::max(0, point_count - list_h);
+  const int max_right = std::max(0, point_count - right_h);
   if (state.right_scroll < 0)
     state.right_scroll = 0;
   if (state.right_scroll > max_right)
@@ -346,7 +354,7 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
     left.push_back(text(fit_cells("press a to add", kLeftWidth)) |
                    color(Color::GrayDark));
   } else {
-    const int last = std::min(group_count, state.left_scroll + list_h);
+    const int last = std::min(group_count, state.left_scroll + left_h);
     for (int i = state.left_scroll; i < last; ++i) {
       const GroupView &g = snap.groups[static_cast<std::size_t>(i)];
       const std::string line = fit_cells(g.name, 12) + " " + digits_of(g.count);
@@ -379,7 +387,7 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
         hbox({text(fit_cells("#", 5)), text(fit_cells("seed", seed_width)),
               text(fit_cells("in", 9)), text(fit_cells("ans", 9)),
               text(fit_cells("status", status_width))}));
-    const int last = std::min(point_count, state.right_scroll + list_h);
+    const int last = std::min(point_count, state.right_scroll + right_h);
     for (int i = state.right_scroll; i < last; ++i) {
       const Point &p = snap.points[static_cast<std::size_t>(i)];
       right.push_back(hbox({text(fit_cells(digits_of(i + 1), 5)),
@@ -388,7 +396,7 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
                             text(fit_cells(human_size(p.ans_size), 9)),
                             status_cell(p.status, status_width)}));
     }
-    if (point_count > list_h) {
+    if (show_hint) {
       right.push_back(text("showing " + digits_of(state.right_scroll + 1) +
                            "-" + digits_of(last) + " of " +
                            digits_of(point_count) +
@@ -857,6 +865,20 @@ bool handle_key(AppState &state, const Snapshot &snap, Event event) {
     state.generator.remove_group(state.selected_id);
     return true;
   }
+  if (event == Event::ArrowUpCtrl) {
+    if (state.selected_id != 0 &&
+        state.generator.move_group(state.selected_id, -1)) {
+      if (state.selected > 0)
+        --state.selected;
+    }
+    return true;
+  }
+  if (event == Event::ArrowDownCtrl) {
+    if (state.selected_id != 0 &&
+        state.generator.move_group(state.selected_id, 1))
+      ++state.selected;
+    return true;
+  }
   if (event == Event::ArrowUp) {
     if (state.selected > 0) {
       --state.selected;
@@ -995,16 +1017,16 @@ int run(int argc, char **argv) {
     }
     fake.selected = 0;
     fake.selected_id = 1;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 50; ++i) {
       Point p;
       p.seed = 918273645ULL + static_cast<unsigned>(i);
-      p.status = static_cast<PointStatus>(i);
+      p.status = static_cast<PointStatus>(i % 6);
       p.in_size = 12;
       p.ans_size = 5;
       snap.points.push_back(p);
     }
-    snap.total = 9;
-    snap.done = 3;
+    snap.total = 56;
+    snap.done = 9;
     fake.prefix = "data";
 
     Setup fake_setup;
@@ -1207,10 +1229,31 @@ int run(int argc, char **argv) {
           state.right_scroll += step;
         return true;
       }
+
+      const Snapshot snap = state.generator.snapshot(state.selected_id);
+      const int row = state.left_scroll + (mouse.y - kGroupListTop);
+      const int count = static_cast<int>(snap.groups.size());
+
+      if (state.dragging) {
+        if (mouse.motion == Mouse::Released) {
+          state.dragging = false;
+          state.drag_row = -1;
+          return true;
+        }
+        if (row >= 0 && row < count && row != state.drag_row) {
+          const int id = group_at_row(snap, state.drag_row);
+          const int delta = row > state.drag_row ? 1 : -1;
+          if (id != 0 && state.generator.move_group(id, delta)) {
+            state.drag_row += delta;
+            state.selected = state.drag_row;
+            state.selected_id = id;
+          }
+        }
+        return true;
+      }
+
       if (mouse.motion == Mouse::Pressed &&
           (mouse.button == Mouse::Right || mouse.button == Mouse::Left)) {
-        const Snapshot snap = state.generator.snapshot(state.selected_id);
-        const int row = mouse.y - kGroupListTop;
         const int id = group_at_row(snap, row);
         if (id != 0) {
           state.selected = row;
@@ -1218,6 +1261,9 @@ int run(int argc, char **argv) {
           if (mouse.button == Mouse::Right) {
             state.popup_open = true;
             state.popup_index = 0;
+          } else {
+            state.dragging = true;
+            state.drag_row = row;
           }
           return true;
         }
@@ -1262,8 +1308,9 @@ int run(int argc, char **argv) {
       page = vbox({view_generate(state, snap, Terminal::Size().dimx,
                                  Terminal::Size().dimy) |
                        flex,
-                   text("a add   d delete   enter edit   up/down select   "
-                        "K kill   R rerun   n next") |
+                   text("[a]add  [d]delete  [Enter]edit  [up/down]select  "
+                        "[ctrl+up/down]move  [drag]reorder  [K]kill  "
+                        "[R]rerun  [n]next") |
                        color(Color::GrayDark)});
     else
       page =
