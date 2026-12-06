@@ -12,7 +12,10 @@ endif()
 option(MINIMALCODING_STATIC_RUNTIME "Link the C/C++ runtime statically" ON)
 
 enable_language(RC)
-set(APP_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/mahjong.rc)
+set(APP_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/logo.rc)
+set(DATA_GEN_ICON_RC ${APP_ICON_RC})
+set(APP_ICON_FILE ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/logo.ico)
+set_property(SOURCE ${APP_ICON_RC} APPEND PROPERTY OBJECT_DEPENDS ${APP_ICON_FILE})
 
 set(CORE_SOURCES
   src/base/text.cpp
@@ -53,8 +56,8 @@ target_link_libraries(coding_core PUBLIC bcrypt ole32 uuid shell32)
 add_subdirectory(linedit)
 target_link_libraries(coding_core PUBLIC linedit_core)
 
-add_executable(cg_s src/main/main_single.cpp)
-add_executable(cg_i src/main/main_interactive.cpp)
+add_executable(cg_s src/main/main_single.cpp ${APP_ICON_RC})
+add_executable(cg_i src/main/main_interactive.cpp ${APP_ICON_RC})
 
 add_executable(cg_t
   src/main/main_daemon.cpp
@@ -109,6 +112,7 @@ if(MINIMALCODING_DATAGEN)
     src/datagen/data_gen_build.cpp
     src/datagen/run_to_file.cpp
     src/datagen/screen.cpp
+    ${DATA_GEN_ICON_RC}
   )
   target_link_libraries(cg_d PRIVATE coding_core ftxui::component)
   set_target_properties(cg_d PROPERTIES
