@@ -12,10 +12,8 @@ endif()
 option(MINIMALCODING_STATIC_RUNTIME "Link the C/C++ runtime statically" ON)
 
 enable_language(RC)
-set(APP_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/logo.rc)
-set(DATA_GEN_ICON_RC ${APP_ICON_RC})
-set(APP_ICON_FILE ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/logo.ico)
-set_property(SOURCE ${APP_ICON_RC} APPEND PROPERTY OBJECT_DEPENDS ${APP_ICON_FILE})
+set(MAIN_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/mahjong.rc)
+set(DATA_GEN_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/logo.rc)
 
 set(CORE_SOURCES
   src/base/text.cpp
@@ -56,8 +54,8 @@ target_link_libraries(coding_core PUBLIC bcrypt ole32 uuid shell32)
 add_subdirectory(linedit)
 target_link_libraries(coding_core PUBLIC linedit_core)
 
-add_executable(cg_s src/main/main_single.cpp ${APP_ICON_RC})
-add_executable(cg_i src/main/main_interactive.cpp ${APP_ICON_RC})
+add_executable(cg_s src/main/main_single.cpp)
+add_executable(cg_i src/main/main_interactive.cpp)
 
 add_executable(cg_t
   src/main/main_daemon.cpp
@@ -68,7 +66,7 @@ add_executable(cg_t
   src/daemon/hotkey_service.cpp
   src/daemon/job_launcher.cpp
   src/daemon/slot_report.cpp
-  ${APP_ICON_RC}
+  ${MAIN_ICON_RC}
 )
 
 foreach(app cg_s cg_i cg_t)
