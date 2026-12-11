@@ -232,6 +232,7 @@ struct AppState {
   int popup_y{0};
   bool dragging{false};
   int drag_row{-1};
+  int drag_target{0};
   bool delete_mode{false};
   std::set<int> delete_sel;
 
@@ -376,15 +377,31 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
 
   constexpr std::size_t kLeftWidth = 22;
 
-  std::string left_title = "groups (" + digits_of(group_count) + ")";
-  if (group_count > 0)
-    left_title +=
-        "  #" + digits_of(static_cast<std::size_t>(state.selected + 1));
+  std::string left_title;
+  if (state.dragging) {
+    left_title = "#" + digits_of(static_cast<std::size_t>(state.drag_row + 1)) +
+                 "->" +
+                 digits_of(static_cast<std::size_t>(state.drag_target + 1));
+  } else {
+    left_title = "groups (" + digits_of(group_count) + ")";
+    if (group_count > 0)
+      left_title +=
+          "  #" + digits_of(static_cast<std::size_t>(state.selected + 1));
+  }
 
   Elements left;
   {
     Elements title_row;
-    title_row.push_back(text(fit_cells(left_title, kLeftWidth - 6)) | bold);
+    const std::size_t title_width = kLeftWidth - 6;
+    std::string title_cell;
+    if (state.dragging) {
+      title_cell = coding::text::display_width(left_title) > title_width
+                       ? fit_cells(left_title, title_width)
+                       : coding::text::pad_left(left_title, title_width);
+    } else {
+      title_cell = fit_cells(left_title, title_width);
+    }
+    title_row.push_back(text(title_cell) | bold);
     if (state.delete_mode) {
       title_row.push_back(views.group_cancel->Render());
       title_row.push_back(views.group_delete->Render());
@@ -415,6 +432,9 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
       Element row = text(fit_cells(line, kLeftWidth));
       if (i == state.selected)
         row = row | bgcolor(Color::Blue) | color(Color::White);
+      if (state.dragging && state.drag_target != state.drag_row &&
+          i == state.drag_target)
+        row = row | bgcolor(Color::Yellow) | color(Color::Black) | bold;
       left.push_back(row);
     }
   }
@@ -1140,7 +1160,12 @@ int run(int argc, char **argv) {
       page = view_setup(fake, views);
     else if (render_page == 1)
       page = view_generate(fake, snap, render_w, render_h, views);
-    else if (render_page == 4) {
+    else if (render_page == 5) {
+      fake.dragging = true;
+      fake.drag_row = 2;
+      fake.drag_target = 6;
+      page = view_generate(fake, snap, render_w, render_h, views);
+    } else if (render_page == 4) {
       fake.delete_mode = true;
       fake.delete_sel.insert(1);
       fake.delete_sel.insert(3);
@@ -1392,19 +1417,39 @@ int run(int argc, char **argv) {
 
       if (state.dragging) {
         if (mouse.motion == Mouse::Released) {
+          const int id = group_at_row(snap, state.drag_row);
+          if (id != 0) {
+            int from = state.drag_row;
+            while (from < state.drag_target &&
+                   state.generator.move_group(id, 1))
+              ++from;
+            while (from > state.drag_target &&
+                   state.generator.move_group(id, -1))
+              --from;
+            state.selected = from;
+            state.selected_id = id;
+          }
           state.dragging = false;
           state.drag_row = -1;
           return true;
         }
-        if (row >= 0 && row < count && row != state.drag_row) {
-          const int id = group_at_row(snap, state.drag_row);
-          const int delta = row > state.drag_row ? 1 : -1;
-          if (id != 0 && state.generator.move_group(id, delta)) {
-            state.drag_row += delta;
-            state.selected = state.drag_row;
-            state.selected_id = id;
-          }
+
+        const int term_h = Terminal::Size().dimy;
+        const int left_h = std::max(1, term_h - 9);
+        const int max_left = std::max(0, count - left_h);
+        const int top = kGroupListTop;
+        const int bottom = kGroupListTop + left_h - 1;
+
+        int target = state.left_scroll + (mouse.y - kGroupListTop);
+        if (mouse.y <= top && state.left_scroll > 0) {
+          --state.left_scroll;
+          target -= 1;
+        } else if (mouse.y >= bottom && state.left_scroll < max_left) {
+          ++state.left_scroll;
+          target += 1;
         }
+        if (count > 0)
+          state.drag_target = std::max(0, std::min(target, count - 1));
         return true;
       }
 
@@ -1423,6 +1468,7 @@ int run(int argc, char **argv) {
           } else {
             state.dragging = true;
             state.drag_row = row;
+            state.drag_target = row;
           }
           return true;
         }
