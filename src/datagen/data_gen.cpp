@@ -149,6 +149,7 @@ struct Generator::Impl {
   std::filesystem::path cache_path;
   std::filesystem::path temp_root;
   bool built{false};
+  bool answers{false};
 
   std::vector<std::shared_ptr<Group>> groups;
   int next_id{1};
@@ -263,6 +264,7 @@ void Generator::Impl::run_task(const Task &task) {
   std::filesystem::path ans;
   std::filesystem::path in_exe;
   std::filesystem::path ans_exe;
+  bool has_answers = false;
   {
     std::lock_guard<std::mutex> lock(m);
     std::shared_ptr<Group> g = find_locked(task.group);
@@ -276,6 +278,7 @@ void Generator::Impl::run_task(const Task &task) {
     ans = p.ans;
     in_exe = input_exe;
     ans_exe = answer_exe;
+    has_answers = answers;
   }
   fire_progress();
 
@@ -334,8 +337,15 @@ void Generator::Impl::run_task(const Task &task) {
              static_cast<int>(result.exit_code));
       return;
     }
+    if (!has_answers) {
+      commit(task.group, task.index, PointStatus::Done, input_size, 0, 0);
+      return;
+    }
     commit(task.group, task.index, PointStatus::NoAnswer, input_size, 0, 0);
   }
+
+  if (!has_answers)
+    return;
 
   RunFileOption run;
   run.exe = ans_exe;
@@ -391,8 +401,8 @@ bool Generator::build(std::string &error) {
     answer_src = impl_->answer_src;
   }
 
-  if (input_src.empty() || answer_src.empty()) {
-    error = "input and answer sources are required";
+  if (input_src.empty()) {
+    error = "the input generator is required";
     return false;
   }
 
@@ -412,19 +422,25 @@ bool Generator::build(std::string &error) {
     error = "input generator: " + in.message;
     return false;
   }
-  const GeneratorBuild answer =
-      build_generator(answer_src, build_root / "answer.exe",
-                      build_root / ".cache", setup.base, setup.args, "ans");
-  if (!answer.ok) {
-    error = "answer generator: " + answer.message;
-    return false;
+
+  std::filesystem::path answer_exe;
+  if (!answer_src.empty()) {
+    const GeneratorBuild answer =
+        build_generator(answer_src, build_root / "answer.exe",
+                        build_root / ".cache", setup.base, setup.args, "ans");
+    if (!answer.ok) {
+      error = "answer generator: " + answer.message;
+      return false;
+    }
+    answer_exe = answer.exe;
   }
 
   std::lock_guard<std::mutex> lock(impl_->m);
   impl_->build_root = build_root;
   impl_->cache_path = build_root / ".cache";
   impl_->input_exe = in.exe;
-  impl_->answer_exe = answer.exe;
+  impl_->answer_exe = answer_exe;
+  impl_->answers = !answer_exe.empty();
   if (impl_->temp_root.empty()) {
     impl_->temp_root = root / ("session-" + session_stamp());
     std::filesystem::create_directories(impl_->temp_root, ec);
@@ -436,6 +452,11 @@ bool Generator::build(std::string &error) {
 bool Generator::built() const {
   std::lock_guard<std::mutex> lock(impl_->m);
   return impl_->built;
+}
+
+bool Generator::answers_enabled() const {
+  std::lock_guard<std::mutex> lock(impl_->m);
+  return impl_->answers;
 }
 
 int Generator::add_group(std::size_t count, std::string opts,
@@ -764,7 +785,8 @@ IntegratePlan Generator::integrate_plan() const {
       plan.total += 1;
       if (p.status != PointStatus::Done)
         plan.invalid += 1;
-      else if (file_size_of(p.in) == 0 || file_size_of(p.ans) == 0)
+      else if (file_size_of(p.in) == 0 ||
+               (impl_->answers && file_size_of(p.ans) == 0))
         plan.missing += 1;
     }
   }
@@ -849,6 +871,7 @@ bool Generator::export_to(const std::filesystem::path &target, bool overwrite,
 
   std::lock_guard<std::mutex> lock(impl_->m);
   const std::string prefix = impl_->setup.prefix;
+  const bool answers = impl_->answers;
   std::size_t index = 0;
   for (const auto &g : impl_->groups) {
     for (const auto &p : g->points) {
@@ -856,7 +879,7 @@ bool Generator::export_to(const std::filesystem::path &target, bool overwrite,
       const std::string stem = numbered(prefix, index, plan.width, "");
       if (!move_file(p.in, target / (stem + ".in"), error))
         return false;
-      if (!move_file(p.ans, target / (stem + ".ans"), error))
+      if (answers && !move_file(p.ans, target / (stem + ".ans"), error))
         return false;
     }
   }

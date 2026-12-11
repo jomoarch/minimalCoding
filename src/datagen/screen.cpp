@@ -326,13 +326,15 @@ Element view_setup(AppState &state, Views &views) {
       hbox({text("input source ") | color(Color::GrayDark),
             views.input_in->Render() | flex, views.browse_input->Render()}));
   rows.push_back(
-      hbox({text("answer source") | color(Color::GrayDark),
+      hbox({text(fit_cells("answer (opt)", 13)) | color(Color::GrayDark),
             views.answer_in->Render() | flex, views.browse_answer->Render()}));
   rows.push_back(separator());
   rows.push_back(text("input generator: reads --seed <u64> [opts], writes data "
                       "to stdout"));
   rows.push_back(text("answer generator: reads the input on stdin, writes the "
                       "answer to stdout") |
+                 color(Color::GrayDark));
+  rows.push_back(text("leave the answer source empty to generate .in only") |
                  color(Color::GrayDark));
   rows.push_back(text("both are built with -std=c++17, no probe injection") |
                  color(Color::GrayDark));
@@ -489,12 +491,18 @@ Element view_integrate(AppState &state, const Snapshot &snap,
                            color(snap.failed ? Color::Red : Color::Green)}));
   rows.push_back(hbox({text("number  ") | color(Color::GrayDark),
                        text("width " + digits_of(plan.width) + ", 1-based")}));
+  rows.push_back(hbox(
+      {text("content ") | color(Color::GrayDark),
+       state.generator.answers_enabled()
+           ? text("in + ans")
+           : text("in only (no answer generator)") | color(Color::Yellow)}));
   if (plan.total > 0)
-    rows.push_back(hbox(
-        {text("files   ") | color(Color::GrayDark),
-         text(state.prefix +
-              std::string(plan.width > 1 ? plan.width - 1 : 0, '0') +
-              "1.in … " + state.prefix + digits_of(plan.total) + ".ans")}));
+    rows.push_back(
+        hbox({text("files   ") | color(Color::GrayDark),
+              text(state.prefix +
+                   std::string(plan.width > 1 ? plan.width - 1 : 0, '0') +
+                   "1.in … " + state.prefix + digits_of(plan.total) +
+                   (state.generator.answers_enabled() ? ".ans" : ".in"))}));
   rows.push_back(separator());
   rows.push_back(
       hbox({text("target  ") | color(Color::GrayDark),
@@ -1006,6 +1014,42 @@ int selftest() {
   }
   for (const auto &entry : std::filesystem::directory_iterator(root / "out"))
     std::printf("[selftest] %s\n", entry.path().filename().string().c_str());
+
+  Generator input_only;
+  input_only.set_setup(setup);
+  input_only.set_sources(root / "src" / "in.cpp", {});
+  std::string only_error;
+  if (!input_only.build(only_error)) {
+    std::printf("[selftest] input-only build failed: %s\n", only_error.c_str());
+    return 1;
+  }
+  const int only_id = input_only.add_group(3, "--max 7", only_error);
+  if (only_id == 0) {
+    std::printf("[selftest] input-only add_group failed: %s\n",
+                only_error.c_str());
+    return 1;
+  }
+  for (int i = 0; i < 200; ++i) {
+    const Snapshot s = input_only.snapshot(only_id);
+    if (s.total != 0 && s.done + s.failed == s.total)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  const Snapshot only_snap = input_only.snapshot(only_id);
+  const IntegratePlan only_plan = input_only.integrate_plan();
+  std::printf("[selftest] input-only answers=%d total=%zu done=%zu failed=%zu "
+              "ready=%d\n",
+              input_only.answers_enabled() ? 1 : 0, only_snap.total,
+              only_snap.done, only_snap.failed, only_plan.ready ? 1 : 0);
+  if (!input_only.export_to(root / "out_in", true, only_error)) {
+    std::printf("[selftest] input-only export failed: %s\n",
+                only_error.c_str());
+    return 1;
+  }
+  for (const auto &entry : std::filesystem::directory_iterator(root / "out_in"))
+    std::printf("[selftest] in-only: %s\n",
+                entry.path().filename().string().c_str());
+
   return 0;
 }
 
@@ -1163,8 +1207,8 @@ int run(int argc, char **argv) {
     Setup updated = setup;
     updated.prefix = state.prefix;
     state.generator.set_setup(updated);
-    if (state.input_src.empty() || state.answer_src.empty()) {
-      state.setup_message = "choose both sources first";
+    if (state.input_src.empty()) {
+      state.setup_message = "choose the input generator first";
       return;
     }
     state.generator.set_sources(state.input_src, state.answer_src);

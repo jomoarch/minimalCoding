@@ -88,6 +88,7 @@ public:
 
   bool build(std::string &error);
   bool built() const;
+  bool answers_enabled() const;
 
   int add_group(std::size_t count, std::string opts, std::string &error);
   bool remove_group(int id);
