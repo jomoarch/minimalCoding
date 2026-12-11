@@ -885,6 +885,15 @@ bool handle_key(AppState &state, const Snapshot &snap, Event event) {
     return true;
   }
   if (event == Event::Return) {
+    if (state.delete_mode) {
+      if (state.selected_id != 0) {
+        if (state.delete_sel.count(state.selected_id) != 0)
+          state.delete_sel.erase(state.selected_id);
+        else
+          state.delete_sel.insert(state.selected_id);
+      }
+      return true;
+    }
     if (state.selected_id != 0) {
       open_edit(state, snap, false);
       state.tab = 3;
