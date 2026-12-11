@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -38,6 +39,8 @@ using namespace ftxui;
 using ftxui::text;
 
 constexpr int kGroupListTop = 4;
+constexpr int kToggleLeft = 20;
+constexpr int kToggleRight = 22;
 
 enum class Dialog {
   None,
@@ -229,6 +232,8 @@ struct AppState {
   int popup_y{0};
   bool dragging{false};
   int drag_row{-1};
+  bool delete_mode{false};
+  std::set<int> delete_sel;
 
   Dialog dialog{Dialog::None};
   int dialog_choice{0};
@@ -269,6 +274,10 @@ struct Views {
   Component popup_rerun;
   Component popup_rerun_all;
   Component popup;
+  Component group_add;
+  Component group_remove;
+  Component group_cancel;
+  Component group_delete;
 };
 
 int group_at_row(const Snapshot &snap, int row) {
@@ -336,7 +345,7 @@ Element view_setup(AppState &state, Views &views) {
 }
 
 Element view_generate(AppState &state, const Snapshot &snap, int term_w,
-                      int term_h) {
+                      int term_h, Views &views) {
   const int panel_inner = std::max(3, term_h - 8);
   const int point_total = static_cast<int>(snap.points.size());
   const int left_h = std::max(1, panel_inner - 1);
@@ -369,8 +378,20 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
   if (group_count > 0)
     left_title +=
         "  #" + digits_of(static_cast<std::size_t>(state.selected + 1));
+
   Elements left;
-  left.push_back(text(fit_cells(left_title, kLeftWidth)) | bold);
+  {
+    Elements title_row;
+    title_row.push_back(text(fit_cells(left_title, kLeftWidth - 6)) | bold);
+    if (state.delete_mode) {
+      title_row.push_back(views.group_cancel->Render());
+      title_row.push_back(views.group_delete->Render());
+    } else {
+      title_row.push_back(views.group_add->Render());
+      title_row.push_back(views.group_remove->Render());
+    }
+    left.push_back(hbox(std::move(title_row)));
+  }
   if (group_count == 0) {
     left.push_back(text(fit_cells("press a to add", kLeftWidth)) |
                    color(Color::GrayDark));
@@ -382,8 +403,13 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
       const std::string number =
           coding::text::pad_left(digits_of(static_cast<std::size_t>(i + 1)),
                                  static_cast<std::size_t>(num_w));
-      const std::string line =
+      const std::string base =
           number + " " + fit_cells(g.name, 12) + " " + digits_of(g.count);
+      std::string line = base;
+      if (state.delete_mode) {
+        const bool checked = state.delete_sel.count(g.id) != 0;
+        line = fit_cells(base, kLeftWidth - 4) + (checked ? "[x]" : "[ ]");
+      }
       Element row = text(fit_cells(line, kLeftWidth));
       if (i == state.selected)
         row = row | bgcolor(Color::Blue) | color(Color::White);
@@ -611,6 +637,8 @@ void submit_edit(AppState &state, const Snapshot &snap) {
     }
     state.generator.rename_group(id, state.field_name, error);
     state.selected_id = id;
+    state.selected =
+        static_cast<int>(state.generator.snapshot(id).groups.size()) - 1;
     state.dialog = Dialog::None;
     state.tab = state.page;
     return;
@@ -782,6 +810,11 @@ bool handle_key(AppState &state, const Snapshot &snap, Event event) {
   }
 
   if (event == Event::Escape) {
+    if (state.delete_mode) {
+      state.delete_mode = false;
+      state.delete_sel.clear();
+      return true;
+    }
     if (state.popup_open) {
       state.popup_open = false;
       state.tab = state.page;
@@ -872,12 +905,18 @@ bool handle_key(AppState &state, const Snapshot &snap, Event event) {
   if (event == Event::ArrowUp) {
     if (state.selected > 0) {
       --state.selected;
+      if (state.selected < static_cast<int>(snap.groups.size()))
+        state.selected_id =
+            snap.groups[static_cast<std::size_t>(state.selected)].id;
       return true;
     }
     return false;
   }
   if (event == Event::ArrowDown) {
     ++state.selected;
+    if (state.selected < static_cast<int>(snap.groups.size()))
+      state.selected_id =
+          snap.groups[static_cast<std::size_t>(state.selected)].id;
     return true;
   }
   return false;
@@ -1047,18 +1086,27 @@ int run(int argc, char **argv) {
     views.edit_opts = Input(&fake.field_opts, simple);
     views.edit_ok = flat_button("ok", [] {});
     views.edit_cancel = flat_button("cancel", [] {});
+    views.group_add = flat_button("+", [] {});
+    views.group_remove = flat_button("-", [] {});
+    views.group_cancel = flat_button("<", [] {});
+    views.group_delete = flat_button(">", [] {});
 
     Element page = text("");
     if (render_page == 0)
       page = view_setup(fake, views);
     else if (render_page == 1)
-      page = view_generate(fake, snap, render_w, render_h);
-    else if (render_page == 3) {
+      page = view_generate(fake, snap, render_w, render_h, views);
+    else if (render_page == 4) {
+      fake.delete_mode = true;
+      fake.delete_sel.insert(1);
+      fake.delete_sel.insert(3);
+      page = view_generate(fake, snap, render_w, render_h, views);
+    } else if (render_page == 3) {
       views.popup_kill = flat_button("Kill this group", [] {});
       views.popup_rerun = flat_button("Rerun unfinished points", [] {});
       views.popup_rerun_all = flat_button("Rerun all points", [] {});
       page = dbox(
-          {view_generate(fake, snap, render_w, render_h),
+          {view_generate(fake, snap, render_w, render_h, views),
            at_position(
                vbox({text("actions") | bold, separator(),
                      views.popup_kill->Render(), views.popup_rerun->Render(),
@@ -1211,6 +1259,35 @@ int run(int argc, char **argv) {
     state.popup_open = false;
     state.tab = state.page;
   };
+
+  views.group_add = flat_button("+", [&] {
+    open_edit(state, state.generator.snapshot(state.selected_id), true);
+    state.tab = 3;
+  });
+  views.group_remove = flat_button("-", [&] {
+    state.delete_mode = true;
+    state.delete_sel.clear();
+  });
+  views.group_cancel = flat_button("<", [&] {
+    state.delete_mode = false;
+    state.delete_sel.clear();
+  });
+  views.group_delete = flat_button(">", [&] {
+    const bool removed_selected =
+        state.delete_sel.count(state.selected_id) != 0;
+    for (int id : state.delete_sel)
+      state.generator.remove_group(id);
+    state.delete_sel.clear();
+    state.delete_mode = false;
+    if (removed_selected)
+      state.selected_id = 0;
+  });
+  Component group_buttons = Container::Horizontal(
+      {Maybe(views.group_add, [&] { return !state.delete_mode; }),
+       Maybe(views.group_remove, [&] { return !state.delete_mode; }),
+       Maybe(views.group_cancel, [&] { return state.delete_mode; }),
+       Maybe(views.group_delete, [&] { return state.delete_mode; })});
+
   views.popup_kill = flat_button("Kill this group", [&] {
     close_popup();
     state.generator.kill_group(state.selected_id);
@@ -1229,7 +1306,7 @@ int run(int argc, char **argv) {
   Component setup_page = Container::Vertical(
       {views.prefix_in, views.input_in, views.answer_in, views.browse_input,
        views.browse_answer, views.compile});
-  Component generate_page = Renderer([] { return text(""); });
+  Component generate_page = Container::Vertical({group_buttons});
   Component integrate_page =
       Container::Vertical({views.target_in, views.browse_target, views.save});
   Component dialog_page = Container::Vertical(
@@ -1255,6 +1332,19 @@ int run(int argc, char **argv) {
       const Snapshot snap = state.generator.snapshot(state.selected_id);
       const int row = state.left_scroll + (mouse.y - kGroupListTop);
       const int count = static_cast<int>(snap.groups.size());
+
+      if (state.delete_mode && mouse.motion == Mouse::Pressed &&
+          mouse.button == Mouse::Left && row >= 0 && row < count &&
+          mouse.x >= kToggleLeft && mouse.x <= kToggleRight) {
+        const int id = group_at_row(snap, row);
+        if (id != 0) {
+          if (state.delete_sel.count(id) != 0)
+            state.delete_sel.erase(id);
+          else
+            state.delete_sel.insert(id);
+          return true;
+        }
+      }
 
       if (state.dragging) {
         if (mouse.motion == Mouse::Released) {
@@ -1318,20 +1408,18 @@ int run(int argc, char **argv) {
 
   app.Loop(Renderer(with_exit, [&] {
     Snapshot snap = state.generator.snapshot(state.selected_id);
-    if (!snap.groups.empty()) {
+    if (!snap.groups.empty())
       state.selected =
           std::max(0, std::min(state.selected,
                                static_cast<int>(snap.groups.size()) - 1));
-      state.selected_id =
-          snap.groups[static_cast<std::size_t>(state.selected)].id;
-      snap = state.generator.snapshot(state.selected_id);
-    }
+    else
+      state.selected = 0;
     Element page = text("");
     if (state.page == 0)
       page = view_setup(state, views);
     else if (state.page == 1)
       page = vbox({view_generate(state, snap, Terminal::Size().dimx,
-                                 Terminal::Size().dimy) |
+                                 Terminal::Size().dimy, views) |
                        flex,
                    text("[a]add  [d]delete  [Enter]edit  [up/down]select  "
                         "[ctrl+up/down]move  [drag]reorder  [K]kill  "
