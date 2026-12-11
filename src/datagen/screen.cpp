@@ -193,6 +193,22 @@ Component flat_button(ConstStringRef label, std::function<void()> on_click) {
   return Button(option);
 }
 
+Element at_position(Element content, int x, int y) {
+  if (x < 0)
+    x = 0;
+  if (y < 0)
+    y = 0;
+  Elements rows;
+  if (y > 0)
+    rows.push_back(text("") | size(HEIGHT, EQUAL, y));
+  Elements cols;
+  if (x > 0)
+    cols.push_back(text("") | size(WIDTH, EQUAL, x));
+  cols.push_back(std::move(content));
+  rows.push_back(hbox(std::move(cols)));
+  return vbox(std::move(rows));
+}
+
 struct AppState {
   Generator generator;
   int page{0}; // 0 setup, 1 generate, 2 integrate
@@ -209,6 +225,8 @@ struct AppState {
   int right_scroll{0};
   bool popup_open{false};
   int popup_index{0};
+  int popup_x{0};
+  int popup_y{0};
   bool dragging{false};
   int drag_row{-1};
 
@@ -1041,10 +1059,12 @@ int run(int argc, char **argv) {
       views.popup_rerun_all = flat_button("Rerun all points", [] {});
       page = dbox(
           {view_generate(fake, snap, render_w, render_h),
-           vbox({text("actions") | bold, separator(),
-                 views.popup_kill->Render(), views.popup_rerun->Render(),
-                 views.popup_rerun_all->Render()}) |
-               borderLight | clear_under | bgcolor(Color::Black) | center});
+           at_position(
+               vbox({text("actions") | bold, separator(),
+                     views.popup_kill->Render(), views.popup_rerun->Render(),
+                     views.popup_rerun_all->Render()}) |
+                   borderLight | clear_under | bgcolor(Color::Black),
+               12, 3)});
     } else
       page = view_integrate(fake, snap, fake.generator.integrate_plan(), views);
 
@@ -1263,6 +1283,8 @@ int run(int argc, char **argv) {
           if (mouse.button == Mouse::Right) {
             state.popup_open = true;
             state.popup_index = 0;
+            state.popup_x = mouse.x;
+            state.popup_y = mouse.y;
             state.tab = 4;
           } else {
             state.dragging = true;
@@ -1323,8 +1345,15 @@ int run(int argc, char **argv) {
       Element menu =
           vbox({text("actions") | bold, separator(), views.popup_kill->Render(),
                 views.popup_rerun->Render(), views.popup_rerun_all->Render()}) |
-          borderLight | clear_under | bgcolor(Color::Black) | center;
-      return dbox({page, menu});
+          borderLight | clear_under | bgcolor(Color::Black);
+
+      constexpr int kMenuWidth = 30;
+      constexpr int kMenuHeight = 9;
+      const Dimensions dim = Terminal::Size();
+      const int x = std::max(0, std::min(state.popup_x, dim.dimx - kMenuWidth));
+      const int y =
+          std::max(0, std::min(state.popup_y, dim.dimy - kMenuHeight));
+      return dbox({page, at_position(menu, x, y)});
     }
 
     if (state.dialog == Dialog::EditGroup)
