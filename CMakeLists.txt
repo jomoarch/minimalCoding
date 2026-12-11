@@ -110,6 +110,10 @@ if(MINIMALCODING_DATAGEN)
     src/datagen/data_gen_build.cpp
     src/datagen/run_to_file.cpp
     src/datagen/screen.cpp
+    src/datagen/screen_common.cpp
+    src/datagen/screen_views.cpp
+    src/datagen/screen_actions.cpp
+    src/datagen/screen_selftest.cpp
     ${DATA_GEN_ICON_RC}
   )
   target_link_libraries(cg_d PRIVATE coding_core ftxui::component)
