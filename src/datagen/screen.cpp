@@ -132,7 +132,7 @@ int run(int argc, char **argv) {
   target_opt.on_enter = [&] { try_save(state); };
   views.target_in = Input(&state.target, target_opt);
   views.browse_target = flat_button("browse", [&] {
-    const std::string picked = pick_folder(L"save the data to");
+    const std::string picked = pick_folder(L"save the data to", setup.base);
     if (!picked.empty())
       state.target = picked;
   });

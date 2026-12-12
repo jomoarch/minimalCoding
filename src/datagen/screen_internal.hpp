@@ -122,7 +122,8 @@ void save_source_cache(const Setup &setup, bool answer,
                        const std::string &path);
 std::filesystem::path browse_start(const Setup &setup,
                                    const std::string &cached);
-std::string pick_folder(const wchar_t *title);
+std::string pick_folder(const wchar_t *title,
+                        const std::filesystem::path &initial_dir = {});
 
 Element view_setup(AppState &state, Views &views);
 Element view_generate(AppState &state, const Snapshot &snap, int term_w,

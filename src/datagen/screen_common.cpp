@@ -58,11 +58,25 @@ std::string pick_file(const wchar_t *title,
   return to_utf8(buffer, static_cast<int>(std::wcslen(buffer)));
 }
 
-std::string pick_folder(const wchar_t *title) {
+// SHBrowseForFolder has not lpstrInitialDir,so use BFFM_SETSELECTION
+int CALLBACK browse_select_callback(HWND hwnd, UINT message, LPARAM,
+                                    LPARAM data) {
+  if (message == BFFM_INITIALIZED && data != 0)
+    ::SendMessageW(hwnd, BFFM_SETSELECTIONW, TRUE, data);
+  return 0;
+}
+
+std::string pick_folder(const wchar_t *title,
+                        const std::filesystem::path &initial_dir) {
   wchar_t buffer[32768]{};
+  const std::wstring start = initial_dir.wstring();
   BROWSEINFOW info{};
   info.lpszTitle = title;
   info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+  if (!start.empty()) {
+    info.lpfn = browse_select_callback;
+    info.lParam = reinterpret_cast<LPARAM>(start.c_str());
+  }
   LPITEMIDLIST id = ::SHBrowseForFolderW(&info);
   if (id == nullptr)
     return {};
