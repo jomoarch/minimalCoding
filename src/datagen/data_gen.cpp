@@ -250,6 +250,15 @@ struct Generator::Impl {
         worker.join();
     }
     workers.clear();
+
+    std::error_code ec;
+    if (!build_root.empty())
+      std::filesystem::remove_all(build_root, ec);
+    if (!temp_root.empty())
+      std::filesystem::remove_all(temp_root, ec);
+    build_root.clear();
+    temp_root.clear();
+    built = false;
   }
 };
 
@@ -452,6 +461,23 @@ bool Generator::build(std::string &error) {
   if (ec) {
     error = "cannot create " + build_root.string() + ": " + ec.message();
     return false;
+  }
+
+  // preserve the session today
+  {
+    const auto now = std::filesystem::file_time_type::clock::now();
+    for (const auto &entry : std::filesystem::directory_iterator(root, ec)) {
+      const std::string name = entry.path().filename().string();
+      if (name.rfind("session-", 0) != 0)
+        continue;
+      std::error_code stamp_error;
+      const auto stamp =
+          std::filesystem::last_write_time(entry.path(), stamp_error);
+      if (stamp_error)
+        continue;
+      if (now - stamp > std::chrono::hours(24))
+        std::filesystem::remove_all(entry.path(), stamp_error);
+    }
   }
 
   const GeneratorBuild in =
@@ -924,7 +950,11 @@ bool Generator::export_to(const std::filesystem::path &target, bool overwrite,
     }
   }
   impl_->groups.clear();
+  const std::filesystem::path session = impl_->temp_root;
   impl_->temp_root.clear();
+  std::error_code cleanup_error;
+  if (!session.empty())
+    std::filesystem::remove_all(session, cleanup_error);
   return true;
 }
 
