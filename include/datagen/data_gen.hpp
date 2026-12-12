@@ -31,6 +31,7 @@ struct Point {
   std::uintmax_t in_size{0};
   std::uintmax_t ans_size{0};
   int exit_code{0};
+  std::string note;
 };
 
 struct GroupView {
@@ -51,6 +52,7 @@ struct Snapshot {
   std::size_t failed{0};
   bool busy{false};
   bool built{false};
+  std::string last_error;
 };
 
 struct Setup {

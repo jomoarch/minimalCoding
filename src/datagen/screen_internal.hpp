@@ -114,7 +114,14 @@ int group_at_row(const Snapshot &snap, int row);
 const GroupView *find_group(const Snapshot &snap, int id);
 Element status_cell(PointStatus status, int width);
 std::filesystem::path suggest_suffix(const std::filesystem::path &target);
-std::string pick_file(const wchar_t *title);
+std::string pick_file(const wchar_t *title,
+                      const std::filesystem::path &initial_dir = {});
+std::filesystem::path datagen_cache_dir(const Setup &setup);
+std::string load_source_cache(const Setup &setup, bool answer);
+void save_source_cache(const Setup &setup, bool answer,
+                       const std::string &path);
+std::filesystem::path browse_start(const Setup &setup,
+                                   const std::string &cached);
 std::string pick_folder(const wchar_t *title);
 
 Element view_setup(AppState &state, Views &views);

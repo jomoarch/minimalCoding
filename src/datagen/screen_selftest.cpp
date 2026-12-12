@@ -130,6 +130,40 @@ int selftest() {
     std::printf("[selftest] in-only: %s\n",
                 entry.path().filename().string().c_str());
 
+  const std::filesystem::path cached_in = root / "src" / "in.cpp";
+  save_source_cache(setup, false, cached_in.string());
+  save_source_cache(setup, true, (root / "src" / "missing.cpp").string());
+  const std::string loaded_in = load_source_cache(setup, false);
+  const std::string loaded_ans = load_source_cache(setup, true);
+  std::printf(
+      "[selftest] cache in=%d ans_empty=%d browse=%s\n",
+      loaded_in == cached_in.string() ? 1 : 0, loaded_ans.empty() ? 1 : 0,
+      browse_start(setup, cached_in.string()).filename().string().c_str());
+
+  write_file(root / "src" / "bad.cpp", "int main() { return 3; }\n");
+  Generator failing;
+  failing.set_setup(setup);
+  failing.set_sources(root / "src" / "bad.cpp", {});
+  std::string bad_error;
+  if (!failing.build(bad_error)) {
+    std::printf("[selftest] bad build failed: %s\n", bad_error.c_str());
+    return 1;
+  }
+  const int bad_id = failing.add_group(2, "", bad_error);
+  if (bad_id == 0) {
+    std::printf("[selftest] bad add_group failed: %s\n", bad_error.c_str());
+    return 1;
+  }
+  for (int i = 0; i < 400; ++i) {
+    const Snapshot s = failing.snapshot(bad_id);
+    if (s.total != 0 && s.done + s.failed == s.total)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  const Snapshot bad_snap = failing.snapshot(bad_id);
+  std::printf("[selftest] failing: failed=%zu last_error=%s\n", bad_snap.failed,
+              bad_snap.last_error.c_str());
+
   return 0;
 }
 
@@ -198,7 +232,10 @@ int render_page_preview(int render_page, int render_w, int render_h) {
     page = view_setup(fake, views);
   else if (render_page == 1)
     page = view_generate(fake, snap, render_w, render_h, views);
-  else if (render_page == 5) {
+  else if (render_page == 6) {
+    snap.last_error = "p7 input: exit 1";
+    page = view_generate(fake, snap, render_w, render_h, views);
+  } else if (render_page == 5) {
     fake.dragging = true;
     fake.drag_row = 2;
     fake.drag_target = 6;

@@ -17,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -150,6 +151,8 @@ struct Generator::Impl {
   std::filesystem::path temp_root;
   bool built{false};
   bool answers{false};
+  std::string last_error;
+  std::set<std::pair<int, std::size_t>> in_flight;
 
   std::vector<std::shared_ptr<Group>> groups;
   int next_id{1};
@@ -198,7 +201,8 @@ struct Generator::Impl {
   void notify() { cv.notify_all(); }
 
   void commit(int group, std::size_t index, PointStatus status,
-              std::uintmax_t in_size, std::uintmax_t ans_size, int exit_code) {
+              std::uintmax_t in_size, std::uintmax_t ans_size, int exit_code,
+              std::string note = {}) {
     {
       std::lock_guard<std::mutex> lock(m);
       std::shared_ptr<Group> g = find_locked(group);
@@ -209,6 +213,13 @@ struct Generator::Impl {
       p.in_size = in_size;
       p.ans_size = ans_size;
       p.exit_code = exit_code;
+      p.note = note;
+      if (status == PointStatus::InputError || status == PointStatus::Crashed) {
+        last_error = "p" + std::to_string(index + 1) +
+                     (status == PointStatus::InputError ? " input" : " answer");
+        if (!note.empty())
+          last_error += ": " + note;
+      }
     }
     fire_progress();
   }
@@ -258,6 +269,22 @@ void Generator::Impl::worker_main() {
 }
 
 void Generator::Impl::run_task(const Task &task) {
+  const std::pair<int, std::size_t> key{task.group, task.index};
+  {
+    std::lock_guard<std::mutex> lock(m);
+    if (!in_flight.insert(key).second)
+      return;
+  }
+  struct InFlightGuard {
+    std::mutex &mutex;
+    std::set<std::pair<int, std::size_t>> &set;
+    std::pair<int, std::size_t> key;
+    ~InFlightGuard() {
+      std::lock_guard<std::mutex> lock(mutex);
+      set.erase(key);
+    }
+  } in_flight_guard{m, in_flight, key};
+
   std::string opts;
   std::uint64_t seed = 0;
   std::filesystem::path in;
@@ -331,10 +358,17 @@ void Generator::Impl::run_task(const Task &task) {
 
     const std::uintmax_t input_size = file_size_of(in);
     if (!result.started || !result.ok || input_size == 0) {
+      std::string note;
+      if (!result.started)
+        note = result.error.empty() ? "could not start" : result.error;
+      else if (!result.ok)
+        note = "exit " + std::to_string(result.exit_code);
+      else
+        note = "empty output";
       std::error_code ec;
       std::filesystem::remove(in, ec);
       commit(task.group, task.index, PointStatus::InputError, 0, 0,
-             static_cast<int>(result.exit_code));
+             static_cast<int>(result.exit_code), note);
       return;
     }
     if (!has_answers) {
@@ -359,9 +393,14 @@ void Generator::Impl::run_task(const Task &task) {
 
   const std::uintmax_t input_size = file_size_of(in);
   const std::uintmax_t answer_size = file_size_of(ans);
+  std::string note;
+  if (!result.ok)
+    note = result.started
+               ? "exit " + std::to_string(result.exit_code)
+               : (result.error.empty() ? "could not start" : result.error);
   commit(task.group, task.index,
          result.ok ? PointStatus::Done : PointStatus::Crashed, input_size,
-         answer_size, static_cast<int>(result.exit_code));
+         answer_size, static_cast<int>(result.exit_code), note);
 }
 
 Generator::Generator() : impl_(new Impl()) {}
@@ -735,6 +774,7 @@ Snapshot Generator::snapshot(int selected_id) const {
   Snapshot out;
   std::lock_guard<std::mutex> lock(impl_->m);
   out.built = impl_->built;
+  out.last_error = impl_->last_error;
 
   for (const auto &g : impl_->groups) {
     GroupView view;

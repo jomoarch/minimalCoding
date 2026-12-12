@@ -59,6 +59,9 @@ int run(int argc, char **argv) {
   }
   state.generator.set_setup(setup);
 
+  state.input_src = load_source_cache(setup, false);
+  state.answer_src = load_source_cache(setup, true);
+
   auto app = App::Fullscreen();
   app.TrackMouse(true);
 
@@ -69,6 +72,8 @@ int run(int argc, char **argv) {
     Setup updated = setup;
     updated.prefix = state.prefix;
     state.generator.set_setup(updated);
+    save_source_cache(setup, false, state.input_src);
+    save_source_cache(setup, true, state.answer_src);
     if (state.input_src.empty()) {
       state.setup_message = "choose the input generator first";
       return;
@@ -105,14 +110,20 @@ int run(int argc, char **argv) {
   views.input_in = Input(&state.input_src, input_opt);
   views.answer_in = Input(&state.answer_src, answer_opt);
   views.browse_input = flat_button("browse", [&] {
-    const std::string picked = pick_file(L"input generator source");
-    if (!picked.empty())
+    const std::string picked = pick_file(L"input generator source",
+                                         browse_start(setup, state.input_src));
+    if (!picked.empty()) {
       state.input_src = picked;
+      save_source_cache(setup, false, picked);
+    }
   });
   views.browse_answer = flat_button("browse", [&] {
-    const std::string picked = pick_file(L"answer generator source");
-    if (!picked.empty())
+    const std::string picked = pick_file(L"answer generator source",
+                                         browse_start(setup, state.answer_src));
+    if (!picked.empty()) {
       state.answer_src = picked;
+      save_source_cache(setup, true, picked);
+    }
   });
   views.compile = Button("compile and continue", [&] { compile_now(); });
 

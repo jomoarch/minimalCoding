@@ -185,9 +185,16 @@ Element view_generate(AppState &state, const Snapshot &snap, int term_w,
   const float ratio = snap.total == 0 ? 0.0f
                                       : static_cast<float>(finished) /
                                             static_cast<float>(snap.total);
-  Element footer =
-      hbox({text("done " + digits_of(finished) + "/" + digits_of(snap.total)),
-            text("  "), gauge(ratio) | flex});
+  Elements footer_items;
+  footer_items.push_back(
+      text("done " + digits_of(finished) + "/" + digits_of(snap.total)));
+  footer_items.push_back(text("  "));
+  footer_items.push_back(gauge(ratio) | flex);
+  if (!snap.last_error.empty()) {
+    footer_items.push_back(text("  last: " + snap.last_error) |
+                           color(Color::Red));
+  }
+  Element footer = hbox(std::move(footer_items));
 
   Element page =
       vbox({text("Generate") | bold, body | flex, separator(), footer});

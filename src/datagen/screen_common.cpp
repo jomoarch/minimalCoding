@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 namespace coding {
@@ -39,7 +40,8 @@ std::string to_utf8(const wchar_t *wide, int units) {
   return out;
 }
 
-std::string pick_file(const wchar_t *title) {
+std::string pick_file(const wchar_t *title,
+                      const std::filesystem::path &initial_dir) {
   wchar_t buffer[32768]{};
   OPENFILENAMEW ofn{};
   ofn.lStructSize = sizeof(ofn);
@@ -47,6 +49,9 @@ std::string pick_file(const wchar_t *title) {
   ofn.lpstrFile = buffer;
   ofn.nMaxFile = static_cast<DWORD>(std::size(buffer));
   ofn.lpstrTitle = title;
+  const std::wstring start = initial_dir.wstring();
+  if (!start.empty())
+    ofn.lpstrInitialDir = start.c_str();
   ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
   if (!::GetOpenFileNameW(&ofn))
     return {};
@@ -69,6 +74,69 @@ std::string pick_folder(const wchar_t *title) {
 
 std::string path_text(const std::filesystem::path &path) {
   return path.empty() ? std::string("(none)") : path.string();
+}
+
+std::filesystem::path datagen_cache_dir(const Setup &setup) {
+  const std::filesystem::path dir =
+      setup.coding_dir.empty() ? setup.base / ".coding" : setup.coding_dir;
+  return dir / "datagen";
+}
+
+std::filesystem::path source_cache_file(const Setup &setup, bool answer) {
+  return datagen_cache_dir(setup) /
+         (answer ? "answer_src.cache" : "input_src.cache");
+}
+
+std::string load_source_cache(const Setup &setup, bool answer) {
+  std::ifstream in(source_cache_file(setup, answer), std::ios::binary);
+  if (!in)
+    return {};
+  std::string line;
+  std::getline(in, line);
+  while (!line.empty() && (line.back() == '\r' || line.back() == '\n' ||
+                           line.back() == ' ' || line.back() == '\t'))
+    line.pop_back();
+  if (line.empty())
+    return {};
+  std::error_code ec;
+  std::filesystem::path path;
+  try {
+    path = std::filesystem::u8path(line);
+  } catch (...) {
+    return {};
+  }
+  if (!std::filesystem::is_regular_file(path, ec))
+    return {};
+  return line;
+}
+
+void save_source_cache(const Setup &setup, bool answer,
+                       const std::string &path) {
+  std::error_code ec;
+  const std::filesystem::path file = source_cache_file(setup, answer);
+  if (path.empty()) {
+    std::filesystem::remove(file, ec);
+    return;
+  }
+  std::filesystem::create_directories(file.parent_path(), ec);
+  std::ofstream out(file, std::ios::binary);
+  if (out)
+    out << path;
+}
+
+std::filesystem::path browse_start(const Setup &setup,
+                                   const std::string &cached) {
+  std::error_code ec;
+  if (!cached.empty()) {
+    try {
+      const std::filesystem::path path = std::filesystem::u8path(cached);
+      const std::filesystem::path dir = path.parent_path();
+      if (!dir.empty() && std::filesystem::is_directory(dir, ec))
+        return dir;
+    } catch (...) {
+    }
+  }
+  return setup.base;
 }
 
 std::string digits_of(std::size_t value) {
