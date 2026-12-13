@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 project(minimalCoding LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -130,3 +132,9 @@ if(MINIMALCODING_DATAGEN)
     endif()
   endif()
 endif()
+
+add_library(batch_core STATIC
+  src/batch/kernel.cpp
+  src/batch/diff.cpp
+)
+target_link_libraries(batch_core PUBLIC coding_core)
