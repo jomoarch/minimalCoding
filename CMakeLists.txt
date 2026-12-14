@@ -15,7 +15,7 @@ option(MINIMALCODING_STATIC_RUNTIME "Link the C/C++ runtime statically" ON)
 
 enable_language(RC)
 set(MAIN_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/mahjong.rc)
-set(DATA_GEN_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/logo.rc)
+set(EXTRA_ICON_RC ${CMAKE_CURRENT_SOURCE_DIR}/resource/icon/mahjong_inv.rc)
 
 set(CORE_SOURCES
   src/base/text.cpp
@@ -119,7 +119,7 @@ if(MINIMALCODING_DATAGEN)
     src/datagen/screen_views.cpp
     src/datagen/screen_actions.cpp
     src/datagen/screen_selftest.cpp
-    ${DATA_GEN_ICON_RC}
+    ${EXTRA_ICON_RC}
   )
   target_link_libraries(cg_d PRIVATE coding_core ftxui::component)
   set_target_properties(cg_d PROPERTIES
@@ -169,7 +169,7 @@ if(MINIMALCODING_BATCHUI)
     src/batch_ui/theme.cpp
     src/batch_ui/dialogs.cpp
     src/batch_ui/async.cpp
-    ${MAIN_ICON_RC}
+    ${EXTRA_ICON_RC}
   )
   target_link_libraries(cg_b PRIVATE coding_core batch_core batch_wa ftxui::component)
   set_target_properties(cg_b PROPERTIES
