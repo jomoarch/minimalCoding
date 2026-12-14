@@ -57,6 +57,27 @@ ftxui::Component flat_button(std::string label,
   return ftxui::Button(option);
 }
 
+// Single-line field that only keeps decimal digits: the runtime limits are
+// plain non-negative integers, so typing letters or a sign is simply ignored.
+ftxui::InputOption digits_option(std::string *target) {
+  ftxui::InputOption option;
+  option.multiline = false;
+  option.on_change = [target] {
+    std::string digits;
+    digits.reserve(target->size());
+    for (const char c : *target) {
+      if (c >= '0' && c <= '9')
+        digits.push_back(c);
+    }
+    // Keep it inside what the parser accepts (and far away from overflow).
+    if (digits.size() > 9)
+      digits.resize(9);
+    if (digits != *target)
+      *target = std::move(digits);
+  };
+  return option;
+}
+
 std::vector<std::string> split_lines(const std::string &value) {
   std::vector<std::string> lines;
   std::size_t begin = 0;
@@ -216,18 +237,18 @@ Views build_views(Controller &controller) {
   ftxui::InputOption path_option;
   path_option.multiline = false;
 
-  ftxui::InputOption number_option;
-  number_option.multiline = false;
-
   views.source_input = ftxui::Input(&state.source_text, path_option);
   views.source_browse =
       flat_button("browse", [&controller] { controller.browse_source(); });
   views.cases_input = ftxui::Input(&state.cases_text, path_option);
   views.cases_browse =
       flat_button("browse", [&controller] { controller.browse_cases(); });
-  views.time_input = ftxui::Input(&state.time_limit_text, number_option);
-  views.memory_input = ftxui::Input(&state.memory_limit_text, number_option);
-  views.threads_input = ftxui::Input(&state.threads_text, number_option);
+  views.time_input = ftxui::Input(&state.time_limit_text,
+                                  digits_option(&state.time_limit_text));
+  views.memory_input = ftxui::Input(&state.memory_limit_text,
+                                    digits_option(&state.memory_limit_text));
+  views.threads_input =
+      ftxui::Input(&state.threads_text, digits_option(&state.threads_text));
 
   // The right pane is custom drawn: it has no children of its own, but it can
   // still be focused so the left inputs stop eating character keys. The

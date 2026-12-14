@@ -86,6 +86,22 @@ int run(int argc, char **argv) {
     app.PostEvent(ftxui::Event::Custom);
   };
 
+  // The single-line text field that owns the keyboard, or null when a button
+  // does.
+  const auto focused_input = [&views]() -> ftxui::Component {
+    if (views.source_input->Focused())
+      return views.source_input;
+    if (views.cases_input->Focused())
+      return views.cases_input;
+    if (views.time_input->Focused())
+      return views.time_input;
+    if (views.memory_input->Focused())
+      return views.memory_input;
+    if (views.threads_input->Focused())
+      return views.threads_input;
+    return nullptr;
+  };
+
   auto keyed = ftxui::CatchEvent(page, [&](ftxui::Event event) {
     if (event == ftxui::Event::CtrlC) {
       app.Exit();
@@ -105,8 +121,34 @@ int run(int argc, char **argv) {
       return true;
     }
 
-    // While a left-pane input owns the focus, single-letter shortcuts must not
-    // steal characters.
+    if (ftxui::Component field = focused_input()) {
+      // Left/Right at either end of the text is *not* consumed by the field, so
+      // the event reaches the enclosing Horizontal containers, which read it as
+      // "move the focus": Right would land on [browse], Left would come back.
+      // Deliver those keys to the field ourselves and swallow them, so the
+      // cursor simply stays put at the boundary.
+      if (event == ftxui::Event::ArrowLeft ||
+          event == ftxui::Event::ArrowRight ||
+          event == ftxui::Event::ArrowLeftCtrl ||
+          event == ftxui::Event::ArrowRightCtrl ||
+          event == ftxui::Event::ArrowLeftAlt ||
+          event == ftxui::Event::ArrowRightAlt) {
+        field->OnEvent(event);
+        return true;
+      }
+      // A single-line field has no use for these, and letting them through
+      // makes the focus jump to a sibling field while a path is being typed.
+      if (event == ftxui::Event::ArrowUp || event == ftxui::Event::ArrowDown ||
+          event == ftxui::Event::PageUp || event == ftxui::Event::PageDown) {
+        return true;
+      }
+      // Everything else (characters, Home/End, Backspace, Tab) is the field's
+      // business.
+      return false;
+    }
+
+    // While the left pane (its buttons) owns the focus, single-letter
+    // shortcuts must not steal characters.
     if (views.left->Focused())
       return false;
 
