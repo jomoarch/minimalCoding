@@ -1,0 +1,130 @@
+#include "batch_ui/app.hpp"
+
+#include "batch_ui/controller.hpp"
+#include "batch_ui/views.hpp"
+#include "ftxui/component/component.hpp"
+#include "ftxui/component/event.hpp"
+#include "ftxui/component/screen_interactive.hpp"
+#include "ftxui/dom/elements.hpp"
+#include "io/config.hpp"
+
+#include <windows.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+
+namespace coding {
+namespace batch_ui {
+
+int run(int argc, char **argv) {
+  (void)argc;
+  (void)argv;
+
+  // app::pick_folder uses IFileOpenDialog, which needs an initialized COM
+  // apartment on this thread.
+  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  const ConfigResult loaded =
+      load_config(std::filesystem::current_path() / "config.toml");
+  if (!loaded) {
+    std::fprintf(stderr, "cg_b: %s\n",
+                 loaded.message.empty() ? "cannot load config.toml"
+                                        : loaded.message.c_str());
+    ::CoUninitialize();
+    return 1;
+  }
+
+  auto app = ftxui::App::Fullscreen();
+  app.TrackMouse(true);
+
+  Controller controller(loaded.config, app);
+  controller.initialize();
+  Views views = build_views(controller);
+
+  bool first_frame = true;
+  bool blank_frame = false;
+  auto build_page = [&]() -> ftxui::Element {
+    if (first_frame) {
+      first_frame = false;
+      // FTXUI's startup handshake sends a DECRQSS probe (DCS "$q q") and
+      // conhost, which does not implement it, echoes the payload as ordinary
+      // text: the cursor would then sit 4 columns into the first frame, whose
+      // last row wraps and scrolls the console by one row. Every later
+      // incremental frame would be off by that row. Home the cursor first; it
+      // also covers terminals where the alternate screen did not take effect.
+      std::cout << "\x1b[2J\x1b[H" << std::flush;
+    }
+    if (blank_frame) {
+      // One empty frame erases every cell and leaves FTXUI's own model blank,
+      // so the frame right after it rewrites the whole screen. Going through
+      // the normal draw path keeps FTXUI's cursor bookkeeping intact.
+      blank_frame = false;
+      app.PostEvent(ftxui::Event::Custom);
+      return ftxui::text("");
+    }
+    controller.poll();
+    return ftxui::dbox({
+        views.root->Render(),
+        view_toast(controller) |
+            ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, 70) |
+            ftxui::align_right,
+    });
+  };
+
+  auto page = ftxui::Renderer(views.root, build_page);
+
+  // `Ctrl+R`: wipe the console and draw every cell again.
+  //
+  // FTXUI only writes the cells that changed since its previous frame, so once
+  // the terminal and FTXUI's model disagree the stale cells stay on screen.
+  // Clearing the terminal and forcing one blank frame resets both sides, and
+  // the next frame paints everything.
+  auto repaint = [&] {
+    std::cout << "\x1b[2J\x1b[H" << std::flush;
+    blank_frame = true;
+    app.PostEvent(ftxui::Event::Custom);
+  };
+
+  auto keyed = ftxui::CatchEvent(page, [&](ftxui::Event event) {
+    if (event == ftxui::Event::CtrlC) {
+      app.Exit();
+      return true;
+    }
+
+    if (event.is_mouse()) {
+      if (controller.mouse_in_right(event))
+        views.right->TakeFocus();
+      return controller.handle_mouse(event);
+    }
+
+    // Recovery key: it must work even while a left-pane input owns the focus,
+    // otherwise a broken screen could not be repaired from there.
+    if (event == ftxui::Event::CtrlR) {
+      repaint();
+      return true;
+    }
+
+    // While a left-pane input owns the focus, single-letter shortcuts must not
+    // steal characters.
+    if (views.left->Focused())
+      return false;
+
+    if (event == ftxui::Event::Character('q') &&
+        controller.state().mode != RightMode::Browse) {
+      app.Exit();
+      return true;
+    }
+
+    return controller.handle_key(event);
+  });
+
+  app.Loop(keyed);
+
+  controller.shutdown();
+  ::CoUninitialize();
+  return 0;
+}
+
+} // namespace batch_ui
+} // namespace coding

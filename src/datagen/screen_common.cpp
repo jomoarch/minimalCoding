@@ -182,7 +182,7 @@ std::string fit_cells(const std::string &utf8, std::size_t width) {
     const std::string ch = utf8.substr(i, length);
     const std::size_t cells = coding::text::display_width(ch);
     if (used + cells > width) {
-      out += "…";
+      out += "~";
       ++used;
       break;
     }

@@ -225,7 +225,7 @@ Element view_integrate(AppState &state, const Snapshot &snap,
         hbox({text("files   ") | color(Color::GrayDark),
               text(state.prefix +
                    std::string(plan.width > 1 ? plan.width - 1 : 0, '0') +
-                   "1.in … " + state.prefix + digits_of(plan.total) +
+                   "1.in ... " + state.prefix + digits_of(plan.total) +
                    (state.generator.answers_enabled() ? ".ans" : ".in"))}));
   rows.push_back(separator());
   rows.push_back(

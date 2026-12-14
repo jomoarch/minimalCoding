@@ -96,8 +96,9 @@ else()
 endif()
 
 option(MINIMALCODING_DATAGEN "Build the data generator (cg_d)" ON)
+option(MINIMALCODING_BATCHUI "Build the FTXUI batch page (cg_b)" ON)
 
-if(MINIMALCODING_DATAGEN)
+if(MINIMALCODING_DATAGEN OR MINIMALCODING_BATCHUI)
   set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(FTXUI_BUILD_MODULES OFF CACHE BOOL "" FORCE)
@@ -105,7 +106,9 @@ if(MINIMALCODING_DATAGEN)
   set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
   set(FTXUI_QUIET ON CACHE BOOL "" FORCE)
   add_subdirectory(FTXUI EXCLUDE_FROM_ALL)
+endif()
 
+if(MINIMALCODING_DATAGEN)
   add_executable(cg_d
     src/main/main_datagen.cpp
     src/datagen/data_gen.cpp
@@ -155,6 +158,39 @@ foreach(lib batch_diff batch_core batch_wa)
     target_compile_options(${lib} PRIVATE -Wall -Wextra)
   endif()
 endforeach()
+
+if(MINIMALCODING_BATCHUI)
+  add_executable(cg_b
+    src/main/main_batch.cpp
+    src/batch_ui/app.cpp
+    src/batch_ui/controller.cpp
+    src/batch_ui/views.cpp
+    src/batch_ui/wa_render.cpp
+    src/batch_ui/theme.cpp
+    src/batch_ui/dialogs.cpp
+    src/batch_ui/async.cpp
+    ${MAIN_ICON_RC}
+  )
+  target_link_libraries(cg_b PRIVATE coding_core batch_core batch_wa ftxui::component)
+  set_target_properties(cg_b PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  )
+
+  if(MSVC)
+    target_compile_options(cg_b PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(cg_b PRIVATE -Wall -Wextra)
+  endif()
+
+  if(MINIMALCODING_STATIC_RUNTIME)
+    if(MSVC)
+      set_property(TARGET cg_b PROPERTY MSVC_RUNTIME_LIBRARY
+        "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    else()
+      target_link_options(cg_b PRIVATE -static)
+    endif()
+  endif()
+endif()
 
 option(MINIMALCODING_BATCH_TESTS "Build the batch kernel/WA self tests" ON)
 if(MINIMALCODING_BATCH_TESTS)

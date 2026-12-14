@@ -223,7 +223,7 @@ std::vector<Span> truncate_spans(const std::vector<Span> &spans, int width) {
         const int spaces = tab_columns(used);
         if (used + spaces > width) {
           if (used < width)
-            add_span(out, "…", Style::Dim);
+            add_span(out, "~", Style::Dim);
           return out;
         }
         add_span(out, std::string(spaces, ' '), span.style);
@@ -238,7 +238,7 @@ std::vector<Span> truncate_spans(const std::vector<Span> &spans, int width) {
       const int columns = static_cast<int>(measured.columns);
       if (columns > 0 && used + columns > width) {
         if (used < width)
-          add_span(out, "…", Style::Dim);
+          add_span(out, "~", Style::Dim);
         return out;
       }
       add_span(out, span.text.substr(i, measured.bytes), span.style);
