@@ -4,7 +4,14 @@
 // batch kernel:
 // maintain status and handle batch operation events.
 // It does not involve any interface and does not load configuration files.
+//
+// Incremental model:
+//   apply(options)  -- validate and store options only; cheap.
+//   refresh()       -- hash source/cases, compile/scan only what changed.
+// refresh() is synchronous and is intended to be called from the UI's worker.
+// compile/scan/start/save are serialized by an internal Phase.
 
+#include "batch/diff.hpp"
 #include "process/runner_single.hpp"
 
 #include <windows.h>
@@ -38,6 +45,23 @@ enum class Verdict {
 };
 const char *verdict_name(Verdict verdict);
 bool verdict_finished(Verdict verdict);
+
+enum class ErrorKind {
+  None,
+  InvalidOptions,
+  Busy,
+  SourceNotFound,
+  CompileFailed,
+  CasesNotFound,
+  ScanFailed,
+  NotCompiled,
+  NotScanned,
+  NoCases,
+  SaveFailed,
+  SystemError
+};
+
+enum class Phase { Idle, Checking, Compiling, Scanning, Running };
 
 struct Options {
   std::filesystem::path base;
@@ -74,6 +98,50 @@ struct CaseResult {
   std::string note;
 };
 
+struct CompileInfo {
+  bool ok{false};
+  bool rebuilt{false};
+  std::chrono::milliseconds time{0};
+  std::uintmax_t exe_size{0};
+  std::string reason;
+  std::string message;
+  std::filesystem::path source;
+};
+
+struct ScanInfo {
+  bool ok{false};
+  std::size_t cases{0};
+  std::size_t with_expected{0};
+  std::size_t without_expected{0};
+  std::string message;
+};
+
+struct SaveInfo {
+  bool ok{false};
+  std::size_t count{0};
+  std::filesystem::path dir;
+  std::string message;
+};
+
+struct RefreshResult {
+  bool ok{false};
+  ErrorKind error{ErrorKind::None};
+  std::string message;
+
+  // What the current options/contents changed,
+  // compared with the last successful refresh.
+  bool source_changed{false};
+  bool cases_changed{false};
+  bool runtime_changed{false};
+
+  // Whether this refresh actually performed the operation.
+  bool compiled{false};
+  bool scanned{false};
+
+  CompileInfo compile;
+  ScanInfo scan;
+};
+
 struct Snapshot {
   std::vector<CaseResult> results;
   std::size_t total{0};
@@ -84,34 +152,38 @@ struct Snapshot {
   std::size_t max_memory{0};
   bool running{false};
   bool compiled{false};
+  bool scanned{false};
+  bool dirty{false};
+  Phase phase{Phase::Idle};
+  std::uint64_t revision{0};
+
+  std::chrono::milliseconds run_wall{0};
+  bool cancelled{false};
+
+  // done counts finished results. stop() makes running cases Killed, so a UI
+  // that must not advance its progress bar should freeze its own value when
+  // cancelled becomes true instead of deriving progress from this snapshot.
+
+  CompileInfo compile;
+  ScanInfo scan;
+  SaveInfo saved;
+  std::filesystem::path resolved_source;
+
+  // Kept for convenience / compatibility with simple consumers.
   std::uintmax_t exe_size{0};
   std::string compile_message;
 };
 
-struct DiffLine {
-  enum class Kind { Same, Ans, Out };
-  Kind kind{Kind::Same};
-  std::size_t ans_line{0};
-  std::size_t out_line{0};
-  std::string text;
-};
-
-struct Diff {
-  std::vector<DiffLine> lines;
-  std::vector<std::size_t> hunks; // the started index of each diff
-  std::size_t changed_lines{0};
-  bool identical{true};
-  bool truncated{false};
-};
-
-Diff compute_diff(const std::string &expected, const std::string &actual);
-
 enum class Event {
+  CompileStarted,
   Compiled,
+  ScanStarted,
   Scanned,
+  RunStarted,
   CaseStarted,
   CaseFinished,
   RunFinished,
+  Stopped,
   Saved
 };
 
@@ -122,39 +194,48 @@ public:
   Kernel(const Kernel &) = delete;
   Kernel &operator=(const Kernel &) = delete;
 
-  // refuse apply while running
+  // Cheap: validates and stores options. Refuses while busy/running.
   bool apply(const Options &options, std::string &error);
   Options options() const;
 
-  bool compile(std::string &error);
-  bool up_to_date() const;
+  // Hashes the source and cases, then compiles/scans only what changed.
+  // Refuses while running or while another refresh is in progress.
+  RefreshResult refresh();
+
   bool compiled() const;
+  bool scanned() const;
+  Phase phase() const;
+  bool running() const;
+
   std::filesystem::path exe() const;
   std::uintmax_t exe_size() const;
-
-  bool scan(std::string &error);
+  std::filesystem::path resolved_source() const;
   std::vector<Case> cases() const;
 
-  // order is empty = all cases
+  // Order is empty = all cases.
   bool start(const std::vector<int> &order, std::string &error);
   void stop();
-  bool running() const;
-  Snapshot snapshot() const;
 
+  Snapshot snapshot() const;
   std::string read_output(std::size_t index) const;
+  std::string read_expected(std::size_t index) const;
   const Diff *diff_of(std::size_t index);
 
-  bool save_to(const std::filesystem::path &dir, std::string &error);
+  // Copies every produced .out into dir; keeps the originals browsable.
+  SaveInfo save_to(const std::filesystem::path &dir);
 
   void set_event_callback(std::function<void(Event)> callback);
 
 private:
-  void worker();
-  void join_workers();
+  void bump_locked();
   void emit(Event event);
+  void clear_results_locked();
+  void clear_scan_locked();
   std::filesystem::path out_path(std::size_t index) const;
   void register_job(std::size_t index, HANDLE job);
   void unregister_job(std::size_t index);
+  void join_workers();
+  void worker();
 
   mutable std::mutex m_;
   Options options_;
@@ -163,10 +244,29 @@ private:
   std::filesystem::path out_dir_;
   std::filesystem::path exe_;
   std::filesystem::path source_;
-  std::filesystem::file_time_type source_stamp_{};
-  std::uintmax_t source_size_{0};
+  std::filesystem::path resolved_source_;
   bool compiled_{false};
+  bool scanned_{false};
+  bool dirty_{false};
+
+  CompileInfo compile_info_;
+  ScanInfo scan_info_;
+  SaveInfo save_info_;
   std::string compile_message_;
+
+  // Fingerprints of the last successful compile/scan.
+  std::string source_fingerprint_;
+  std::string cases_fingerprint_;
+  bool have_source_fingerprint_{false};
+  bool have_cases_fingerprint_{false};
+  bool pending_runtime_changed_{false};
+
+  Phase phase_{Phase::Idle};
+  std::uint64_t revision_{0};
+
+  std::chrono::steady_clock::time_point run_started_{};
+  std::chrono::milliseconds run_wall_{0};
+  bool cancelled_{false};
 
   std::vector<std::thread> workers_;
   std::vector<int> order_;

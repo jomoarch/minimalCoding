@@ -1,4 +1,4 @@
-#include "batch/kernel.hpp"
+#include "batch/diff.hpp"
 
 #include <algorithm>
 #include <string>

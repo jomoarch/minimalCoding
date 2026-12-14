@@ -133,8 +133,34 @@ if(MINIMALCODING_DATAGEN)
   endif()
 endif()
 
-add_library(batch_core STATIC
-  src/batch/kernel.cpp
+add_library(batch_diff STATIC
   src/batch/diff.cpp
 )
-target_link_libraries(batch_core PUBLIC coding_core)
+target_link_libraries(batch_diff PUBLIC coding_core)
+
+add_library(batch_core STATIC
+  src/batch/kernel.cpp
+)
+target_link_libraries(batch_core PUBLIC coding_core batch_diff)
+
+add_library(batch_wa STATIC
+  src/batch/wa_view.cpp
+)
+target_link_libraries(batch_wa PUBLIC coding_core batch_diff)
+
+foreach(lib batch_diff batch_core batch_wa)
+  if(MSVC)
+    target_compile_options(${lib} PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(${lib} PRIVATE -Wall -Wextra)
+  endif()
+endforeach()
+
+option(MINIMALCODING_BATCH_TESTS "Build the batch kernel/WA self tests" ON)
+if(MINIMALCODING_BATCH_TESTS)
+  add_executable(batch_kernel_test src/batch/kernel_test.cpp)
+  target_link_libraries(batch_kernel_test PRIVATE batch_core)
+
+  add_executable(batch_wa_test src/batch/wa_view_test.cpp)
+  target_link_libraries(batch_wa_test PRIVATE batch_wa)
+endif()
