@@ -24,6 +24,12 @@
 namespace coding {
 namespace batch_ui {
 
+// Rows reserved by each right-pane layout outside its scrollable body. The
+// controller's scroll/page calculations must use these same constants.
+inline constexpr int kRunChromeRows = 2;     // topbar + progress
+inline constexpr int kBrowseChromeRows = 1;  // browse head
+inline constexpr int kCompileChromeRows = 2; // title + separator
+
 class Controller;
 
 struct Views {

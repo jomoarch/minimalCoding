@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace coding {
 namespace batch_ui {
@@ -75,6 +76,7 @@ public:
   const AppConfig &config() const;
   batch::Kernel &kernel();
   const batch::Kernel &kernel() const;
+  const std::vector<batch::Case> &cases() const;
   UiState &state();
   const UiState &state() const;
 
@@ -94,6 +96,7 @@ private:
   batch::Options build_options(std::string &error) const;
   void start_refresh();
   void complete_refresh(const batch::RefreshResult &result);
+  void refresh_snapshot();
   void update_from_snapshot();
   void start_run();
   void stop_run();
@@ -111,6 +114,7 @@ private:
   ftxui::ScreenInteractive &screen_;
   batch::Kernel kernel_;
   UiState state_;
+  std::vector<batch::Case> cases_;
   AsyncRefresh refresh_;
   Ticker ticker_;
 

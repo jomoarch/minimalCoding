@@ -45,11 +45,11 @@ bool parse_uint(std::string_view text, std::size_t &out) {
 }
 
 int case_rows_visible() {
-  return std::max(1, ftxui::Terminal::Size().dimy - 2);
+  return std::max(1, ftxui::Terminal::Size().dimy - kRunChromeRows);
 }
 
 int browse_body_height() {
-  return std::max(1, ftxui::Terminal::Size().dimy - 1);
+  return std::max(1, ftxui::Terminal::Size().dimy - kBrowseChromeRows);
 }
 
 int browse_body_width() {
@@ -58,7 +58,7 @@ int browse_body_width() {
 }
 
 int compile_rows_visible() {
-  return std::max(1, ftxui::Terminal::Size().dimy - 2);
+  return std::max(1, ftxui::Terminal::Size().dimy - kCompileChromeRows);
 }
 
 int count_lines(const std::string &text) {
@@ -129,14 +129,27 @@ void Controller::poll() {
     complete_refresh(result);
 
   update_from_snapshot();
+  // Clamp even when the kernel revision is unchanged: a terminal resize can
+  // invalidate case_scroll without producing a new snapshot.
+  clamp_selection();
 
   if (!state_.toast.empty() &&
       std::chrono::steady_clock::now() >= state_.toast_until)
     state_.toast.clear();
 }
 
-void Controller::update_from_snapshot() {
+void Controller::refresh_snapshot() {
   state_.snapshot = kernel_.snapshot();
+  state_.last_revision = state_.snapshot.revision;
+}
+
+void Controller::update_from_snapshot() {
+  // The ticker calls poll() ~20 times per second. Most of those polls happen
+  // while the kernel has not changed anything, so avoid copying every result.
+  if (kernel_.revision() == state_.last_revision)
+    return;
+
+  refresh_snapshot();
 
   if (state_.mode == RightMode::Run || state_.mode == RightMode::Browse) {
     if (state_.snapshot.running)
@@ -144,8 +157,6 @@ void Controller::update_from_snapshot() {
     else if (state_.run_status == RunStatus::Running)
       state_.run_status = RunStatus::Finish;
   }
-
-  clamp_selection();
 }
 
 // ---------------------------------------------------------------- keys/mouse
@@ -519,7 +530,8 @@ void Controller::start_refresh() {
 void Controller::complete_refresh(const batch::RefreshResult &result) {
   state_.refresh = result;
   state_.refreshing = false;
-  state_.snapshot = kernel_.snapshot();
+  refresh_snapshot();
+  cases_ = kernel_.cases();
   update_left_status();
 
   if (!result.compile.ok) {
@@ -559,7 +571,6 @@ void Controller::complete_refresh(const batch::RefreshResult &result) {
     state_.frozen_done = 0;
   }
 
-  state_.snapshot = kernel_.snapshot();
   clamp_selection();
   browse_doc_.reset();
   browse_doc_case_ = static_cast<std::size_t>(-1);
@@ -628,7 +639,7 @@ void Controller::start_run() {
   state_.frozen_done = 0;
   state_.run_status = RunStatus::Running;
   state_.mode = RightMode::Run;
-  state_.snapshot = kernel_.snapshot();
+  refresh_snapshot();
   post_redraw();
 }
 
@@ -665,7 +676,7 @@ void Controller::do_save() {
   const std::filesystem::path dir = suggest_save_dir();
   const batch::SaveInfo info = kernel_.save_to(dir);
   state_.saving = false;
-  state_.snapshot = kernel_.snapshot();
+  refresh_snapshot();
 
   if (info.ok) {
     std::string name;
@@ -800,6 +811,8 @@ const AppConfig &Controller::config() const { return config_; }
 batch::Kernel &Controller::kernel() { return kernel_; }
 
 const batch::Kernel &Controller::kernel() const { return kernel_; }
+
+const std::vector<batch::Case> &Controller::cases() const { return cases_; }
 
 UiState &Controller::state() { return state_; }
 

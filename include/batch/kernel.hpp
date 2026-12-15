@@ -206,6 +206,7 @@ public:
   bool scanned() const;
   Phase phase() const;
   bool running() const;
+  std::uint64_t revision() const;
 
   std::filesystem::path exe() const;
   std::uintmax_t exe_size() const;
@@ -231,6 +232,10 @@ private:
   void emit(Event event);
   void clear_results_locked();
   void clear_scan_locked();
+  void reset_result_stats_locked();
+  void add_result_stats_locked(const CaseResult &result);
+  void remove_result_stats_locked(const CaseResult &result);
+  void recompute_result_stats_locked();
   std::filesystem::path out_path(std::size_t index) const;
   void register_job(std::size_t index, HANDLE job);
   void unregister_job(std::size_t index);
@@ -263,6 +268,13 @@ private:
 
   Phase phase_{Phase::Idle};
   std::uint64_t revision_{0};
+
+  // Cached aggregates over results_, maintained as worker results change.
+  std::size_t done_{0};
+  std::size_t accepted_{0};
+  std::size_t unchecked_{0};
+  std::chrono::milliseconds max_cpu_{0};
+  std::size_t max_memory_{0};
 
   std::chrono::steady_clock::time_point run_started_{};
   std::chrono::milliseconds run_wall_{0};

@@ -361,7 +361,7 @@ Element view_right(Controller &controller, int width, int height) {
 }
 
 Element view_run(Controller &controller, int width, int height) {
-  const int list_height = std::max(1, height - 2);
+  const int list_height = std::max(1, height - kRunChromeRows);
   return ftxui::vbox({
       view_topbar(controller) | ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, 1),
       view_case_list(controller, width, list_height) | ftxui::flex,
@@ -424,7 +424,7 @@ Element view_topbar(Controller &controller) {
 
 Element view_case_list(Controller &controller, int width, int height) {
   UiState &state = controller.state();
-  const std::vector<batch::Case> cases = controller.kernel().cases();
+  const std::vector<batch::Case> &cases = controller.cases();
   const std::vector<batch::CaseResult> &results = state.snapshot.results;
   const int total = static_cast<int>(std::min(cases.size(), results.size()));
 
@@ -482,7 +482,7 @@ Element view_progress(Controller &controller) {
 
 Element view_browse(Controller &controller, int width, int height) {
   UiState &state = controller.state();
-  const int body_height = std::max(1, height - 1);
+  const int body_height = std::max(1, height - kBrowseChromeRows);
 
   Element body;
   if (state.browse.is_wa) {
@@ -510,7 +510,7 @@ Element view_browse(Controller &controller, int width, int height) {
 
 Element view_browse_head(Controller &controller) {
   UiState &state = controller.state();
-  const std::vector<batch::Case> cases = controller.kernel().cases();
+  const std::vector<batch::Case> &cases = controller.cases();
   const std::vector<batch::CaseResult> &results = state.snapshot.results;
   const std::size_t index = state.browse.case_index;
   const bool valid = index < cases.size();
@@ -558,7 +558,7 @@ Element view_compile_error(Controller &controller, int width, int height) {
   (void)width;
   UiState &state = controller.state();
   const std::vector<std::string> lines = split_lines(state.compile_text);
-  const int visible = std::max(1, height - 2);
+  const int visible = std::max(1, height - kCompileChromeRows);
   const int max_scroll = std::max(0, static_cast<int>(lines.size()) - visible);
   const int top = std::max(0, std::min(state.compile_scroll, max_scroll));
 

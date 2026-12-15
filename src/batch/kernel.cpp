@@ -350,8 +350,58 @@ void Kernel::emit(Event event) {
 
 void Kernel::bump_locked() { ++revision_; }
 
+void Kernel::reset_result_stats_locked() {
+  done_ = 0;
+  accepted_ = 0;
+  unchecked_ = 0;
+  max_cpu_ = std::chrono::milliseconds(0);
+  max_memory_ = 0;
+}
+
+void Kernel::add_result_stats_locked(const CaseResult &result) {
+  if (!verdict_finished(result.verdict))
+    return;
+  ++done_;
+  if (result.verdict == Verdict::Accepted)
+    ++accepted_;
+  if (result.verdict == Verdict::Unchecked)
+    ++unchecked_;
+  max_cpu_ = std::max(max_cpu_, result.cpu);
+  max_memory_ = std::max(max_memory_, result.memory);
+}
+
+void Kernel::remove_result_stats_locked(const CaseResult &result) {
+  if (!verdict_finished(result.verdict))
+    return;
+  --done_;
+  if (result.verdict == Verdict::Accepted)
+    --accepted_;
+  if (result.verdict == Verdict::Unchecked)
+    --unchecked_;
+
+  // Maxima cannot be decremented cheaply. Only recompute when the removed
+  // result could have been a maximum; this is rare (duplicate worker order).
+  if (result.cpu >= max_cpu_ || result.memory >= max_memory_) {
+    max_cpu_ = std::chrono::milliseconds(0);
+    max_memory_ = 0;
+    for (const CaseResult &other : results_) {
+      if (!verdict_finished(other.verdict))
+        continue;
+      max_cpu_ = std::max(max_cpu_, other.cpu);
+      max_memory_ = std::max(max_memory_, other.memory);
+    }
+  }
+}
+
+void Kernel::recompute_result_stats_locked() {
+  reset_result_stats_locked();
+  for (const CaseResult &result : results_)
+    add_result_stats_locked(result);
+}
+
 void Kernel::clear_results_locked() {
   results_.assign(cases_.size(), CaseResult{});
+  reset_result_stats_locked();
   diff_case_ = -1;
 }
 
@@ -360,6 +410,7 @@ void Kernel::clear_scan_locked() {
   scan_info_ = ScanInfo{};
   cases_.clear();
   results_.clear();
+  reset_result_stats_locked();
   diff_case_ = -1;
   run_wall_ = std::chrono::milliseconds(0);
   cancelled_ = false;
@@ -651,6 +702,7 @@ RefreshResult Kernel::refresh() {
       std::lock_guard<std::mutex> lock(m_);
       cases_ = std::move(cases);
       results_.assign(cases_.size(), CaseResult{});
+      reset_result_stats_locked();
       scan_info_ = info;
       cases_fingerprint_ = cases_fp;
       have_cases_fingerprint_ = true;
@@ -690,6 +742,11 @@ bool Kernel::scanned() const {
 Phase Kernel::phase() const {
   std::lock_guard<std::mutex> lock(m_);
   return phase_;
+}
+
+std::uint64_t Kernel::revision() const {
+  std::lock_guard<std::mutex> lock(m_);
+  return revision_;
 }
 
 bool Kernel::running() const {
@@ -776,7 +833,9 @@ void Kernel::worker() {
         return;
       current = cases_[index];
       options = options_;
+      const CaseResult previous = results_[index];
       results_[index].verdict = Verdict::Running;
+      remove_result_stats_locked(previous);
       bump_locked();
     }
     emit(Event::CaseStarted);
@@ -820,8 +879,12 @@ void Kernel::worker() {
 
     {
       std::lock_guard<std::mutex> lock(m_);
-      if (index < results_.size())
+      if (index < results_.size()) {
+        const CaseResult previous = results_[index];
         results_[index] = std::move(record);
+        remove_result_stats_locked(previous);
+        add_result_stats_locked(results_[index]);
+      }
       bump_locked();
     }
     emit(Event::CaseFinished);
@@ -883,6 +946,7 @@ bool Kernel::start(const std::vector<int> &order, std::string &error) {
           chosen.end())
         results_[i].verdict = Verdict::Skipped;
     }
+    recompute_result_stats_locked();
 
     ++epoch_;
     diff_case_ = -1;
@@ -939,17 +1003,11 @@ Snapshot Kernel::snapshot() const {
   std::lock_guard<std::mutex> lock(m_);
   out.results = results_;
   out.total = results_.size();
-  for (const CaseResult &result : results_) {
-    if (!verdict_finished(result.verdict))
-      continue;
-    ++out.done;
-    if (result.verdict == Verdict::Accepted)
-      ++out.accepted;
-    if (result.verdict == Verdict::Unchecked)
-      ++out.unchecked;
-    out.max_cpu = std::max(out.max_cpu, result.cpu);
-    out.max_memory = std::max(out.max_memory, result.memory);
-  }
+  out.done = done_;
+  out.accepted = accepted_;
+  out.unchecked = unchecked_;
+  out.max_cpu = max_cpu_;
+  out.max_memory = max_memory_;
   out.running = running_;
   out.compiled = compiled_;
   out.scanned = scanned_;
@@ -963,8 +1021,7 @@ Snapshot Kernel::snapshot() const {
   out.saved = save_info_;
   out.resolved_source = resolved_source_;
   out.compile_message = compile_message_;
-  std::error_code ec;
-  out.exe_size = std::filesystem::file_size(exe_, ec);
+  out.exe_size = compile_info_.exe_size;
   return out;
 }
 

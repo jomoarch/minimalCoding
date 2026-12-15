@@ -109,6 +109,8 @@ int main() {
     check(!snap.running && !snap.cancelled, "snapshot idle");
     check(snap.compile.ok && snap.compile.source == root / "src" / "a.cpp",
           "snapshot resolved source");
+    check(snap.exe_size == snap.compile.exe_size, "snapshot exe size");
+    check(snap.revision == kernel.revision(), "snapshot revision matches");
   }
 
   check(kernel.read_expected(0) == "11\n", "read_expected");
@@ -230,6 +232,17 @@ int main() {
   options.cases_dir = root / "tests";
   kernel.apply(options, error);
   kernel.refresh();
+
+  // A subset run leaves the unchosen cases Skipped; they still count as done,
+  // exactly as the snapshot's old full scan of results did.
+  check(kernel.start({0, 2}, error), "start subset");
+  while (kernel.running())
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  {
+    const Snapshot subset = kernel.snapshot();
+    check(subset.done == 4, "subset done includes skipped");
+    check(subset.unchecked == 0, "subset skipped not unchecked");
+  }
 
   // CE.
   write_file(source_path, "int main() { this is not C++; }\n");
