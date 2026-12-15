@@ -58,7 +58,7 @@ int browse_body_width() {
 }
 
 int compile_rows_visible() {
-  return std::max(1, ftxui::Terminal::Size().dimy - 3);
+  return std::max(1, ftxui::Terminal::Size().dimy - 2);
 }
 
 int count_lines(const std::string &text) {
@@ -779,8 +779,8 @@ void Controller::scroll_browse(int delta) {
       make_browse_view(browse_body_width(), browse_body_height());
   if (!view.scrollable)
     return;
-  const int top = state_.browse.top < 0 ? view.top : state_.browse.top;
-  state_.browse.top = std::max(0, top + delta);
+  const int max_top = std::max(0, view.total_rows - browse_body_height());
+  state_.browse.top = std::clamp(view.top + delta, 0, max_top);
   post_redraw();
 }
 
