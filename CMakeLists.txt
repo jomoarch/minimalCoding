@@ -145,6 +145,45 @@ if(MINIMALCODING_DATAGEN OR MINIMALCODING_BATCHUI)
   set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
   set(FTXUI_QUIET ON CACHE BOOL "" FORCE)
   add_subdirectory(FTXUI EXCLUDE_FROM_ALL)
+
+  set(_ftxui_merged_sources "")
+  foreach(_ftxui_target screen dom component)
+    get_target_property(_ftxui_srcs ${_ftxui_target} SOURCES)
+    foreach(_src IN LISTS _ftxui_srcs)
+      if(IS_ABSOLUTE "${_src}")
+        list(APPEND _ftxui_merged_sources "${_src}")
+      else()
+        list(APPEND _ftxui_merged_sources "${CMAKE_CURRENT_SOURCE_DIR}/FTXUI/${_src}")
+      endif()
+    endforeach()
+  endforeach()
+  add_library(ftxui_shared SHARED ${_ftxui_merged_sources})
+  target_include_directories(ftxui_shared SYSTEM PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/FTXUI/include)
+  target_include_directories(ftxui_shared PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/FTXUI/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/FTXUI/include)
+  target_compile_definitions(ftxui_shared PUBLIC COMPONENT_BUILD)
+  target_compile_definitions(ftxui_shared PRIVATE
+    IS_FTXUI_SCREEN_IMPL=1
+    IS_FTXUI_DOM_IMPL=1
+    IS_FTXUI_COMPONENT_IMPL=1
+    UNICODE _UNICODE)
+  target_compile_features(ftxui_shared PUBLIC cxx_std_17)
+  set_target_properties(ftxui_shared PROPERTIES
+    PREFIX ""
+    OUTPUT_NAME "ftxui"
+    POSITION_INDEPENDENT_CODE ON
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  )
+  if(MINIMALCODING_STATIC_RUNTIME)
+    if(MSVC)
+      set_property(TARGET ftxui_shared PROPERTY MSVC_RUNTIME_LIBRARY
+        "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    else()
+      target_link_options(ftxui_shared PRIVATE -static "-Wl,--exclude-libs,ALL")
+    endif()
+  endif()
 endif()
 
 if(MINIMALCODING_DATAGEN)
@@ -160,7 +199,7 @@ if(MINIMALCODING_DATAGEN)
     src/datagen/screen_selftest.cpp
     ${EXTRA_ICON_RC}
   )
-  target_link_libraries(cg_d PRIVATE coding_core ftxui::component)
+  target_link_libraries(cg_d PRIVATE coding_core ftxui_shared)
   set_target_properties(cg_d PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
   )
@@ -186,7 +225,7 @@ if(MINIMALCODING_BATCHUI)
     src/batch_ui/dialogs.cpp
     src/batch_ui/async.cpp
   )
-  target_link_libraries(batch_ui PUBLIC coding_core batch_core batch_wa ftxui::component)
+  target_link_libraries(batch_ui PUBLIC coding_core batch_core batch_wa ftxui_shared)
   target_compile_definitions(batch_ui PUBLIC CODING_BATCH_UI)
 
   add_executable(cg_b
