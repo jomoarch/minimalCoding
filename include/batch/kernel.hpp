@@ -12,6 +12,7 @@
 // compile/scan/start/save are serialized by an internal Phase.
 
 #include "batch/diff.hpp"
+#include "batch/export.hpp"
 #include "process/runner_single.hpp"
 
 #include <windows.h>
@@ -43,8 +44,8 @@ enum class Verdict {
   Skipped,
   SystemError
 };
-const char *verdict_name(Verdict verdict);
-bool verdict_finished(Verdict verdict);
+BATCH_CORE_API const char *verdict_name(Verdict verdict);
+BATCH_CORE_API bool verdict_finished(Verdict verdict);
 
 enum class ErrorKind {
   None,
@@ -187,7 +188,7 @@ enum class Event {
   Saved
 };
 
-class Kernel {
+class BATCH_CORE_API Kernel {
 public:
   Kernel();
   ~Kernel();

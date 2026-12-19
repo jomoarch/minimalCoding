@@ -1,5 +1,7 @@
 #include "batch_ui/app.hpp"
 
+#include "app/folder_picker.hpp"
+#include "base/color.hpp"
 #include "batch_ui/controller.hpp"
 #include "batch_ui/views.hpp"
 #include "ftxui/component/component.hpp"
@@ -21,24 +23,33 @@ int run(int argc, char **argv) {
   (void)argc;
   (void)argv;
 
-  // app::pick_folder uses IFileOpenDialog, which needs an initialized COM
-  // apartment on this thread.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-
   const ConfigResult loaded =
       load_config(std::filesystem::current_path() / "config.toml");
   if (!loaded) {
     std::fprintf(stderr, "cg_b: %s\n",
                  loaded.message.empty() ? "cannot load config.toml"
                                         : loaded.message.c_str());
-    ::CoUninitialize();
     return 1;
   }
+  return run(loaded.config);
+}
+
+int run(const AppConfig &config,
+        const std::filesystem::path &initial_cases_dir) {
+  ::SetConsoleOutputCP(CP_UTF8);
+  color::install();
+
+  // app::pick_folder uses IFileOpenDialog, which needs an initialized COM
+  // apartment on this thread.
+  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  if (!initial_cases_dir.empty())
+    app::remember_batch_dir(config, initial_cases_dir);
 
   auto app = ftxui::App::Fullscreen();
   app.TrackMouse(true);
 
-  Controller controller(loaded.config, app);
+  Controller controller(config, app);
   controller.initialize();
   Views views = build_views(controller);
 

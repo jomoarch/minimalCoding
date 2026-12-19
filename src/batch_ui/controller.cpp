@@ -1,6 +1,6 @@
 #include "batch_ui/controller.hpp"
 
-#include "app/batch.hpp"
+#include "app/folder_picker.hpp"
 #include "base/text.hpp"
 #include "batch_ui/dialogs.hpp"
 #include "batch_ui/theme.hpp"

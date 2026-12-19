@@ -4,7 +4,7 @@
 
 #include "batch_ui/dialogs.hpp"
 
-#include "app/batch.hpp"
+#include "app/folder_picker.hpp"
 #include "io/source.hpp"
 
 #include <windows.h>

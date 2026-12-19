@@ -9,6 +9,7 @@
 
 #include "app/modes.hpp"
 #include "app/program_hook.hpp"
+#include "batch_ui/app.hpp"
 #include "daemon/daemon_log.hpp"
 #include "daemon/daemon_status.hpp"
 #include "daemon/focus_window.hpp"
@@ -126,9 +127,27 @@ int run_job(Job job, const std::filesystem::path &dir = {}) {
   set_program_started_hook(
       [&publisher](unsigned long pid) { publisher.publish_program(pid); });
 
-  const ModeOutcome outcome = job == Job::Interactive ? run_interactive()
-                              : job == Job::Single    ? run_single()
-                                                      : run_batch(dir);
+  ModeOutcome outcome;
+  if (job == Job::Interactive) {
+    outcome = run_interactive();
+  } else if (job == Job::Single) {
+    outcome = run_single();
+  } else {
+#ifdef CODING_BATCH_UI
+    const ConfigResult loaded =
+        load_config(std::filesystem::current_path() / "config.toml");
+    if (!loaded) {
+      std::cerr << color::err("[config] ", loaded.message) << "\n";
+      outcome.code = 2;
+    } else {
+      outcome.code = batch_ui::run(loaded.config, dir);
+    }
+#else
+    std::cerr
+        << "[batch] the batch UI is not built (MINIMALCODING_BATCHUI=OFF)\n";
+    outcome.code = 2;
+#endif
+  }
 
   publisher.publish_done(static_cast<unsigned long>(outcome.code),
                          outcome.saved_input, outcome.saved_output);

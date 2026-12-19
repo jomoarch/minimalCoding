@@ -37,7 +37,6 @@ set(CORE_SOURCES
   src/app/prompt.cpp
   src/app/stale_exe.cpp
   src/app/interactive_ui.cpp
-  src/app/batch.cpp
   src/app/folder_picker.cpp
   src/app/clipboard.cpp
   src/app/program_hook.cpp
@@ -55,6 +54,45 @@ target_link_libraries(coding_core PUBLIC bcrypt ole32 uuid shell32)
 
 add_subdirectory(linedit)
 target_link_libraries(coding_core PUBLIC linedit_core)
+
+add_library(batch_diff SHARED
+  src/batch/diff.cpp
+)
+target_link_libraries(batch_diff PUBLIC coding_core)
+target_compile_definitions(batch_diff PRIVATE BATCH_DIFF_EXPORTS)
+
+add_library(batch_core SHARED
+  src/batch/kernel.cpp
+)
+target_link_libraries(batch_core PUBLIC coding_core batch_diff)
+target_compile_definitions(batch_core PRIVATE BATCH_CORE_EXPORTS)
+
+add_library(batch_wa SHARED
+  src/batch/wa_view.cpp
+)
+target_link_libraries(batch_wa PUBLIC coding_core batch_diff)
+target_compile_definitions(batch_wa PRIVATE BATCH_WA_EXPORTS)
+
+foreach(lib batch_diff batch_core batch_wa)
+  set_target_properties(${lib} PROPERTIES
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  )
+  if(MSVC)
+    target_compile_options(${lib} PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(${lib} PRIVATE -Wall -Wextra)
+  endif()
+  if(MINIMALCODING_STATIC_RUNTIME)
+    if(MSVC)
+      set_property(TARGET ${lib} PROPERTY MSVC_RUNTIME_LIBRARY
+        "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    else()
+      target_link_options(${lib} PRIVATE -static)
+    endif()
+  endif()
+endforeach()
+
 
 add_executable(cg_s src/main/main_single.cpp)
 add_executable(cg_i src/main/main_interactive.cpp)
@@ -93,6 +131,7 @@ if(MSVC)
 else()
   target_compile_options(coding_core PRIVATE -Wall -Wextra)
   target_compile_options(cg_t PRIVATE -Wall -Wextra)
+  target_link_libraries(cg_t PRIVATE batch_ui)
 endif()
 
 option(MINIMALCODING_DATAGEN "Build the data generator (cg_d)" ON)
@@ -136,32 +175,9 @@ if(MINIMALCODING_DATAGEN)
   endif()
 endif()
 
-add_library(batch_diff STATIC
-  src/batch/diff.cpp
-)
-target_link_libraries(batch_diff PUBLIC coding_core)
-
-add_library(batch_core STATIC
-  src/batch/kernel.cpp
-)
-target_link_libraries(batch_core PUBLIC coding_core batch_diff)
-
-add_library(batch_wa STATIC
-  src/batch/wa_view.cpp
-)
-target_link_libraries(batch_wa PUBLIC coding_core batch_diff)
-
-foreach(lib batch_diff batch_core batch_wa)
-  if(MSVC)
-    target_compile_options(${lib} PRIVATE /W4 /permissive-)
-  else()
-    target_compile_options(${lib} PRIVATE -Wall -Wextra)
-  endif()
-endforeach()
 
 if(MINIMALCODING_BATCHUI)
-  add_executable(cg_b
-    src/main/main_batch.cpp
+  add_library(batch_ui STATIC
     src/batch_ui/app.cpp
     src/batch_ui/controller.cpp
     src/batch_ui/views.cpp
@@ -169,9 +185,15 @@ if(MINIMALCODING_BATCHUI)
     src/batch_ui/theme.cpp
     src/batch_ui/dialogs.cpp
     src/batch_ui/async.cpp
+  )
+  target_link_libraries(batch_ui PUBLIC coding_core batch_core batch_wa ftxui::component)
+  target_compile_definitions(batch_ui PUBLIC CODING_BATCH_UI)
+
+  add_executable(cg_b
+    src/main/main_batch.cpp
     ${EXTRA_ICON_RC}
   )
-  target_link_libraries(cg_b PRIVATE coding_core batch_core batch_wa ftxui::component)
+  target_link_libraries(cg_b PRIVATE batch_ui)
   set_target_properties(cg_b PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
   )
@@ -196,7 +218,13 @@ option(MINIMALCODING_BATCH_TESTS "Build the batch kernel/WA self tests" ON)
 if(MINIMALCODING_BATCH_TESTS)
   add_executable(batch_kernel_test src/batch/kernel_test.cpp)
   target_link_libraries(batch_kernel_test PRIVATE batch_core)
+  set_target_properties(batch_kernel_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  )
 
   add_executable(batch_wa_test src/batch/wa_view_test.cpp)
   target_link_libraries(batch_wa_test PRIVATE batch_wa)
+  set_target_properties(batch_wa_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  )
 endif()

@@ -1,6 +1,8 @@
 #ifndef BATCH_DIFF_HPP
 #define BATCH_DIFF_HPP
 
+#include "batch/export.hpp"
+
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -27,7 +29,8 @@ struct Diff {
   bool truncated{false};
 };
 
-Diff compute_diff(const std::string &expected, const std::string &actual);
+BATCH_DIFF_API Diff compute_diff(const std::string &expected,
+                                 const std::string &actual);
 
 } // namespace batch
 } // namespace coding

@@ -21,6 +21,7 @@
 // is only used by Long. Row::current marks the focused changed line.
 
 #include "batch/diff.hpp"
+#include "batch/export.hpp"
 
 #include <cstddef>
 #include <string>
@@ -103,10 +104,11 @@ struct Document {
 };
 
 // Builds the immutable diff/change model. Call once per case.
-Document prepare(std::string_view expected, std::string_view actual);
+BATCH_WA_API Document prepare(std::string_view expected,
+                              std::string_view actual);
 
 // Produces the fixed rows for the current focus/scroll window.
-View render(const Document &document, const Window &window);
+BATCH_WA_API View render(const Document &document, const Window &window);
 
 } // namespace wa
 } // namespace batch
