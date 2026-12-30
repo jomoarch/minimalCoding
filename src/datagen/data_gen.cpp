@@ -365,7 +365,10 @@ void Generator::Impl::run_task(const Task &task) {
     const RunFileResult result = run_to_files(run);
     release_job();
 
-    const std::uintmax_t input_size = file_size_of(in);
+    // Prefer the size measured through the output handle: reading a just
+    // written file by path can observe a stale 0 in its directory entry.
+    const std::uintmax_t input_size =
+        result.ok ? result.output_size : file_size_of(in);
     if (!result.started || !result.ok || input_size == 0) {
       std::string note;
       if (!result.started)
@@ -401,7 +404,8 @@ void Generator::Impl::run_task(const Task &task) {
   release_job();
 
   const std::uintmax_t input_size = file_size_of(in);
-  const std::uintmax_t answer_size = file_size_of(ans);
+  const std::uintmax_t answer_size =
+      result.ok ? result.output_size : file_size_of(ans);
   std::string note;
   if (!result.ok)
     note = result.started

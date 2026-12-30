@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -24,6 +25,10 @@ struct RunFileResult {
   bool started{false};
   bool ok{false};
   unsigned long exit_code{0};
+  // Size of stdout_path, measured through the still-open output handle right
+  // after the process exits. Reading it back by path can race with the file
+  // system's directory-entry update and report 0 for a freshly written file.
+  std::uintmax_t output_size{0};
   std::string error;
 };
 

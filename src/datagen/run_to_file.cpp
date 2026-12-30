@@ -102,12 +102,52 @@ RunFileResult run_to_files(const RunFileOption &opt) {
     return out;
   }
 
-  STARTUPINFOW startup{};
-  startup.cb = sizeof(startup);
-  startup.dwFlags = STARTF_USESTDHANDLES;
-  startup.hStdInput = in.h;
-  startup.hStdOutput = stdout_handle;
-  startup.hStdError = null_out.h;
+  STARTUPINFOEXW startup{};
+  startup.StartupInfo.cb = sizeof(startup);
+  startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  startup.StartupInfo.hStdInput = in.h;
+  startup.StartupInfo.hStdOutput = stdout_handle;
+  startup.StartupInfo.hStdError = null_out.h;
+
+  // Hand every child only the three standard handles. With plain
+  // bInheritHandles = TRUE, concurrent workers inherit each other's output
+  // file handles: a finished point's file then stays open inside sibling
+  // generator processes, which keeps its directory-entry size stale (reads
+  // back as 0) until those siblings exit.
+  HANDLE inherited[3] = {in.h, stdout_handle, null_out.h};
+  std::size_t inherited_count = 1;
+  for (std::size_t i = 1; i < 3; ++i) {
+    bool seen = false;
+    for (std::size_t j = 0; j < inherited_count; ++j)
+      if (inherited[j] == inherited[i])
+        seen = true;
+    if (!seen)
+      inherited[inherited_count++] = inherited[i];
+  }
+
+  std::vector<unsigned char> attribute_storage;
+  SIZE_T attribute_size = 0;
+  ::InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_size);
+  attribute_storage.resize(attribute_size);
+  bool attributes_ready = ::InitializeProcThreadAttributeList(
+                              reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
+                                  attribute_storage.data()),
+                              1, 0, &attribute_size) != 0;
+  if (attributes_ready) {
+    attributes_ready =
+        ::UpdateProcThreadAttribute(
+            reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
+                attribute_storage.data()),
+            0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
+            inherited_count * sizeof(HANDLE), nullptr, nullptr) != 0;
+  }
+  if (!attributes_ready) {
+    out.error =
+        "cannot restrict handle inheritance: " + win::last_error_string();
+    return out;
+  }
+  startup.lpAttributeList =
+      reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_storage.data());
 
   std::wstring command;
   command += quote(opt.exe.wstring());
@@ -120,6 +160,7 @@ RunFileResult run_to_files(const RunFileOption &opt) {
 
   HandleGuard job(::CreateJobObjectW(nullptr, nullptr));
   if (!job.valid()) {
+    ::DeleteProcThreadAttributeList(startup.lpAttributeList);
     out.error = "CreateJobObjectW failed: " + win::last_error_string();
     return out;
   }
@@ -127,18 +168,21 @@ RunFileResult run_to_files(const RunFileOption &opt) {
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
   if (!::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
                                  &limits, sizeof(limits))) {
+    ::DeleteProcThreadAttributeList(startup.lpAttributeList);
     out.error = "SetInformationJobObject failed: " + win::last_error_string();
     return out;
   }
 
-  const DWORD flags =
-      CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+  const DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW |
+                      CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
   const std::wstring cwd =
       opt.work_dir.empty() ? std::wstring{} : opt.work_dir.wstring();
   PROCESS_INFORMATION info{};
-  if (!::CreateProcessW(opt.exe.c_str(), buffer.data(), nullptr, nullptr, TRUE,
-                        flags, nullptr, cwd.empty() ? nullptr : cwd.c_str(),
-                        &startup, &info)) {
+  const BOOL created = ::CreateProcessW(
+      opt.exe.c_str(), buffer.data(), nullptr, nullptr, TRUE, flags, nullptr,
+      cwd.empty() ? nullptr : cwd.c_str(), &startup.StartupInfo, &info);
+  ::DeleteProcThreadAttributeList(startup.lpAttributeList);
+  if (!created) {
     out.error = "CreateProcessW failed: " + win::last_error_string();
     return out;
   }
@@ -157,6 +201,14 @@ RunFileResult run_to_files(const RunFileOption &opt) {
 
   ::ResumeThread(thread.get());
   ::WaitForSingleObject(process.get(), INFINITE);
+
+  // Query the size through the handle while it is still open: the directory
+  // entry can lag behind the actual end of file.
+  if (!opt.stdout_path.empty()) {
+    LARGE_INTEGER size{};
+    if (::GetFileSizeEx(stdout_file.h, &size) && size.QuadPart > 0)
+      out.output_size = static_cast<std::uintmax_t>(size.QuadPart);
+  }
 
   DWORD code = 1;
   ::GetExitCodeProcess(process.get(), &code);
